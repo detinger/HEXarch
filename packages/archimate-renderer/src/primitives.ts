@@ -185,6 +185,45 @@ export function elementPrimitive(input: ElementPrimitiveInput): SvgNode {
   return h('g', { className: `am-element${input.nested ? ' am-element--container' : ''}`, 'data-type': typeId }, ...parts);
 }
 
+/** Fill pass for a palette icon: closed shapes of an outline glyph, filled and unstroked. */
+function iconFillLayer(node: SvgNode, fill: string): SvgNode | null {
+  const closed = node.tag === 'circle' || node.tag === 'ellipse' || (node.tag === 'path' && /z/i.test(String(node.attrs.d ?? '')));
+  if (node.tag !== 'g') return closed && node.attrs.fill === 'none' ? { ...node, attrs: { ...node.attrs, fill, stroke: 'none' } } : null;
+  const children = (node.children ?? []).map((c) => (typeof c === 'string' ? null : iconFillLayer(c, fill))).filter((c): c is SvgNode => c !== null);
+  return children.length ? { ...node, attrs: {}, children } : null;
+}
+
+/**
+ * Compact palette icon in a size × size square: the type's glyph alone, its closed shapes filled with
+ * the domain colour, or, for types without a glyph, a miniature of the outline (object, product,
+ * deliverable, grouping, junction). `stroke` defaults to the element stroke; a surface may pass
+ * `currentColor` so the lines follow its text colour in light and dark themes. No label is drawn.
+ */
+export function typeIconPrimitive(typeId: string, size: number, theme: NotationTheme, opts: { junctionType?: 'and' | 'or'; stroke?: string } = {}): SvgNode {
+  const rec = ELEMENT_NOTATION_4[typeId];
+  const stroke = opts.stroke ?? theme.elementStroke;
+  if (!rec) return h('g', { 'data-type': typeId }, h('rect', { x: 1, y: n(size * 0.2), width: n(size - 2), height: n(size * 0.6), fill: theme.surface, stroke: '#c0392b', strokeDasharray: '3 2' }));
+  const fill = theme.fills[fillRoleFor(typeId)];
+  if (rec.outline === 'junction') {
+    return h('g', { 'data-type': typeId }, h('circle', { cx: n(size / 2), cy: n(size / 2), r: n(size * 0.28), fill: opts.junctionType === 'or' ? 'none' : stroke, stroke, strokeWidth: 1 }));
+  }
+  if (rec.outline === 'grouping') {
+    const top = size * 0.18;
+    const tab = size * 0.2;
+    const tabW = size * 0.55;
+    return h('g', { 'data-type': typeId },
+      h('path', { d: `M1 ${n(top + tab)} V${n(top)} H${n(tabW)} V${n(top + tab)}`, fill: 'none', stroke, strokeWidth: 1, strokeDasharray: '3 2' }),
+      h('path', { d: `M1 ${n(top + tab)} H${n(size - 1)} V${n(size - top)} H1 Z`, fill: 'none', stroke, strokeWidth: 1, strokeDasharray: '3 2' }),
+    );
+  }
+  if (rec.glyph !== 'none') {
+    const outline = glyph(rec.glyph, 1, 1, size - 2, stroke, fill === 'none' ? theme.surface : fill);
+    return h('g', { 'data-type': typeId }, outline && fill !== 'none' ? iconFillLayer(outline, fill) : null, outline);
+  }
+  const hh = Math.round(size * 0.72);
+  return elementPrimitive({ typeId, label: '', x: 0, y: Math.round((size - hh) / 2), w: size, h: hh, theme: { ...theme, elementStroke: stroke } });
+}
+
 // ── Relationship lines and markers ─────────────────────────────────────────
 
 export function markerId(prefix: string, end: EndKind): string {

@@ -276,7 +276,8 @@ export const ProjectSchema = z.object({
   workspace: z
     .object({
       lastViewId: z.string().optional(),
-      guidanceMode: z.enum(['guided', 'standard', 'expert']).default('guided'),
+      // Two modes. A value this build does not know (such as the former 'standard') reads as guided.
+      guidanceMode: z.enum(['guided', 'expert']).default('guided').catch('guided'),
     })
     .default({ guidanceMode: 'guided' }),
 });

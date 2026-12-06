@@ -646,7 +646,7 @@ export function generateFixture(profile: FixtureProfileId | FixtureProfile, opts
     views,
     generatedViews,
     scenarios,
-    workspace: { lastViewId: views[0]?.id, guidanceMode: 'standard' },
+    workspace: { lastViewId: views[0]?.id, guidanceMode: 'expert' },
   };
 }
 

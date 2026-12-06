@@ -142,7 +142,7 @@ Use a 1px border for most surface separation. Cards have the smallest shadow; ho
 | --- | --- |
 | Overview | Header → action or workflow cards → recent work / progress |
 | Card collection | Auto-fill columns, minimum `260px`, `16px` gaps |
-| ArchiMate Modeler | Toolbar → construct palette, rail, flexible React Flow canvas, rail, `420px` inspector, rails 34px. The left rail toggles the palette; the right rail toggles the inspector and holds its tabs as icons (the active icon hides it again). Below 820px the rails become thin bars |
+| ArchiMate Modeler | Toolbar → construct palette, rail, flexible React Flow canvas, rail, `420px` inspector, rails 34px. The left rail toggles the palette and, while the palette is hidden, lists every construct as a 20px icon (glyph in its domain fill, lines in the text colour), one per row and grouped by domain; the right rail toggles the inspector and holds its tabs as icons (the active icon hides it again). Below 820px the rails become thin bars |
 | Analysis configuration | `380px` configuration column + flexible results, `20px` gap |
 | Reference content | `280px` sticky index + flexible article, `24px` gap |
 | Results | Run provenance → summary cards → tabs → traces and tables → supporting paths |
