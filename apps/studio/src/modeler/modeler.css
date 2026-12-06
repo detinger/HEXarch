@@ -202,6 +202,8 @@
 .am-bendpoint-hit { fill: transparent; stroke: none; }
 .am-bendpoint { fill: var(--bg-elevated); stroke: var(--canvas-selection); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .am-bendpoint-handle:hover .am-bendpoint { stroke-width: 3; }
+.am-align-guides { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1001; }
+.am-align-guides line { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .am-bend-guide { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .am-bendpoint-handle.is-selected .am-bendpoint { fill: var(--canvas-selection); }
 /* No visible resize indicators: grab the outline itself. Corner controls give diagonal resize,

@@ -264,6 +264,55 @@ export function moveNodes(project: Project, viewId: string, positions: Record<st
   }));
 }
 
+/** Coordinates closer than this count as aligned (an element centre may sit on a half pixel). */
+const ALIGNED = 0.5;
+
+/**
+ * Bendpoints after a connection's end elements move (`from` → `to` are each end's old and new centre).
+ * A segment that ran exactly horizontal or vertical into an end element keeps doing so: the bendpoint
+ * next to that end follows it along the aligned axis. When both ends move by the same offset, the whole
+ * route moves with them. Other bendpoints stay where they are.
+ */
+export function followBendpoints(bendpoints: Point[], source: { from: Point; to: Point }, target: { from: Point; to: Point }): Point[] {
+  if (!bendpoints.length) return bendpoints;
+  const ds = { x: source.to.x - source.from.x, y: source.to.y - source.from.y };
+  const dt = { x: target.to.x - target.from.x, y: target.to.y - target.from.y };
+  if (!ds.x && !ds.y && !dt.x && !dt.y) return bendpoints;
+  if (ds.x === dt.x && ds.y === dt.y) return bendpoints.map((b) => ({ x: b.x + ds.x, y: b.y + ds.y }));
+  const out = bendpoints.map((b) => ({ ...b }));
+  const follow = (b: Point, original: Point, from: Point, d: Point) => {
+    if (d.y && Math.abs(original.y - from.y) < ALIGNED) b.y += d.y;
+    if (d.x && Math.abs(original.x - from.x) < ALIGNED) b.x += d.x;
+  };
+  follow(out[0], bendpoints[0], source.from, ds);
+  follow(out[out.length - 1], bendpoints[bendpoints.length - 1], target.from, dt);
+  return out;
+}
+
+/**
+ * Moves nodes (absolute positions, as `moveNodes`) and keeps the straight segments of the connections
+ * attached to them straight (`followBendpoints`). Used for drags, nudges and alignment.
+ */
+export function moveNodesKeepingRoutes(project: Project, viewId: string, positions: Record<string, Point>): Project {
+  const view = project.views.find((v) => v.id === viewId);
+  if (!view) return project;
+  const centres = new Map<string, { from: Point; to: Point }>();
+  for (const n of view.nodes) {
+    const p = positions[n.id];
+    const from = { x: n.x + n.w / 2, y: n.y + n.h / 2 };
+    centres.set(n.id, p && !n.locked ? { from, to: { x: p.x + n.w / 2, y: p.y + n.h / 2 } } : { from, to: from });
+  }
+  const routes: Record<string, Point[]> = {};
+  for (const c of view.connections) {
+    const s = centres.get(c.sourceNodeId);
+    const t = centres.get(c.targetNodeId);
+    if (!s || !t || !c.bendpoints.length) continue;
+    const next = followBendpoints(c.bendpoints, s, t);
+    if (next !== c.bendpoints) routes[c.id] = next;
+  }
+  return setConnectionRoutes(moveNodes(project, viewId, positions), viewId, routes);
+}
+
 export function updateNode(project: Project, viewId: string, nodeId: string, patch: Partial<Omit<ViewNode, 'id' | 'conceptId'>>): Project {
   return replaceView(project, viewId, (v) => ({
     ...v,
