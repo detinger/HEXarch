@@ -29,7 +29,10 @@ async function within(label: string, budgetMs: number, fn: () => Promise<void>):
   expect(ms, `${label} took ${ms} ms`).toBeLessThan(budgetMs);
 }
 
-/** Centre of a node that is fully inside the visible canvas, with its React Flow id. */
+/**
+ * Centre of a node that is fully inside the visible canvas, with its React Flow id. The right margin
+ * leaves room for the +96px drag below; at 1280px the canvas sits between palette, rails and inspector.
+ */
 async function visibleNode(page: Page): Promise<{ id: string; x: number; y: number }> {
   const hit = await page.evaluate(() => {
     const pane = document.querySelector('.react-flow__pane')!.getBoundingClientRect();
@@ -37,7 +40,7 @@ async function visibleNode(page: Page): Promise<{ id: string; x: number; y: numb
       const r = el.getBoundingClientRect();
       const x = r.x + r.width / 2;
       const y = r.y + r.height / 2;
-      if (r.width < 200 && x > pane.x + 100 && x < pane.right - 200 && y > pane.y + 100 && y < pane.bottom - 150) {
+      if (r.width < 200 && x > pane.x + 60 && x < pane.right - 140 && y > pane.y + 100 && y < pane.bottom - 150) {
         if (document.elementFromPoint(x, y)?.closest('.react-flow__node') === el) return { id: el.dataset.id ?? '', x, y };
       }
     }
