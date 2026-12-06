@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Handle, NodeResizer, NodeToolbar, Position, useInternalNode, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { CircleHelp, Link, Plus, Unlink } from 'lucide-react';
+import { CircleHelp, Link, Plus } from 'lucide-react';
 import { JUNCTION_TYPE, typeLabel, type DomainId, type RelationshipType } from '@hexarch/archimate-core';
 import { allowedRelationships } from '@hexarch/archimate-rules';
 import { ElementSymbol, elementSilhouette, relationshipPrimitive, routeConnection, toReact, type Pt } from '@hexarch/archimate-renderer';
@@ -19,7 +19,9 @@ export type ArchimateNodeData = {
   locked: boolean;
   /** This node contains nested children in the current view; draw it as a container. */
   isContainer: boolean;
-  onPad?: (action: 'add' | 'connect-from' | 'connect-to' | 'explain', occurrenceId: string) => void;
+  /** The context pad is open on this node (right-click, or Shift+F10 on the selected node). */
+  padOpen: boolean;
+  onPad?: (action: 'add' | 'connect' | 'explain', occurrenceId: string) => void;
   onResized?: (occurrenceId: string, box: { x: number; y: number; w: number; h: number }) => void;
   onRename?: (conceptId: string, name: string) => void;
 };
@@ -140,24 +142,21 @@ export const ArchimateNodeView = memo(function ArchimateNodeView({ id, data, sel
       <Handle id="src-bottom" type="source" position={Position.Bottom} className="am-handle am-handle--bottom" title="Drag to connect" />
       {/* Edges are floating (clipped at the node box); React Flow still needs a target handle to mount them. */}
       <Handle type="target" position={Position.Left} className="am-handle-target" isConnectable={false} aria-hidden="true" />
-      {data.onPad && (
-        <NodeToolbar isVisible={selected && data.single} position={Position.Top} className="am-context-pad" align="center">
-          <button type="button" className="btn btn--sm" onClick={() => data.onPad?.('add', id)} title="Add a related element">
-            <Plus size={14} aria-hidden="true" /> Add
-          </button>
-          {!isJunction && (
-            <>
-              <button type="button" className="btn btn--sm" onClick={() => data.onPad?.('connect-from', id)} title="Connect from this element">
-                <Link size={14} aria-hidden="true" /> Connect from
-              </button>
-              <button type="button" className="btn btn--sm" onClick={() => data.onPad?.('connect-to', id)} title="Connect to this element">
-                <Unlink size={14} aria-hidden="true" /> Connect to
-              </button>
-              <button type="button" className="btn btn--sm" onClick={() => data.onPad?.('explain', id)} title="Explain construct">
-                <CircleHelp size={14} aria-hidden="true" /> Explain
-              </button>
-            </>
-          )}
+      {/* Context pad: right-click only, icons only, diagonally off the top-right corner. Junctions get none
+          (no Add suggestions, no reference entry), so nothing is drawn for them. */}
+      {data.onPad && !isJunction && (
+        <NodeToolbar isVisible={data.padOpen} position={Position.Right} align="start" offset={6}>
+          <div className="am-context-pad" role="toolbar" aria-label={`Actions for ${data.label || 'element'}`}>
+            <button type="button" className="btn btn--sm btn--icon btn--ghost" onClick={() => data.onPad?.('add', id)} title="Add a related element" aria-label="Add a related element">
+              <Plus size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className="btn btn--sm btn--icon btn--ghost" onClick={() => data.onPad?.('connect', id)} title="Connect to an element in this view" aria-label="Connect to an element in this view">
+              <Link size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className="btn btn--sm btn--icon btn--ghost" onClick={() => data.onPad?.('explain', id)} title="Explain this construct" aria-label="Explain this construct">
+              <CircleHelp size={15} aria-hidden="true" />
+            </button>
+          </div>
         </NodeToolbar>
       )}
     </div>

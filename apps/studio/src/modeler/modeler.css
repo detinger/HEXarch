@@ -136,7 +136,12 @@
 .am-rf-node--container .am-outline { fill-opacity: 0.35; }
 .react-flow__node:focus-visible { outline: none; }
 .react-flow__node:focus-visible .am-rf-node { outline: 2px solid var(--canvas-focus); outline-offset: 3px; }
-.am-context-pad { display: flex; gap: 4px; padding: 4px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+/* Sits beside the node's top edge (NodeToolbar, right/start); lifted by its own height so it hangs
+   diagonally off the top-right corner, clear of the resize handle and the label. */
+.am-context-pad {
+  display: flex; gap: 2px; padding: 3px; transform: translateY(calc(-100% - 6px));
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow);
+}
 .am-rename-input {
   position: absolute; left: 6px; right: 6px; top: 50%; transform: translateY(-50%); z-index: 3;
   padding: 2px 4px; border: 1px solid var(--canvas-selection); border-radius: 2px;

@@ -43,7 +43,7 @@ The edition rules package supplies an ordered source × relationship × target l
 
 | Interaction | Feedback and action |
 | --- | --- |
-| Select an element | Offer “Add”, “Connect from”, “Connect to” and “Explain”, with valid types and useful next steps |
+| Right-click an element (or Shift+F10) | Offer “Add”, “Connect” (either direction) and “Explain” in a compact icon pad, with valid types and useful next steps; plain selection shows no pad |
 | Drag or initiate connection by keyboard | Mark compatible endpoints and spell out direction; explain excluded targets on demand |
 | Drop on an existing endpoint | Show only valid types and options for that exact endpoint pair; revalidate before commit |
 | Drop on empty space | Offer valid construct–relationship combinations; preview and commit atomically |

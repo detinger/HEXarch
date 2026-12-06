@@ -141,6 +141,22 @@ test('editing: drop from palette, connect by keyboard, undo/redo, reload keeps t
   await page.getByRole('button', { name: 'Redo' }).click();
   await expect(page.locator('.react-flow__edge')).toHaveCount(1);
 
+  // Context pad: plain selection shows none; right-click opens three icon actions; Escape closes it.
+  const actor = page.locator('.am-rf-node[aria-label="Business Actor, Business Actor"]');
+  const pad = page.getByRole('toolbar', { name: /^Actions for/ });
+  await actor.click();
+  await expect(pad).toHaveCount(0);
+  await actor.click({ button: 'right' });
+  await expect(pad.getByRole('button')).toHaveCount(3);
+  await pad.getByRole('button', { name: 'Connect to an element in this view' }).click();
+  await expect(pad).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /Connect from/ })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await actor.click({ button: 'right' });
+  await expect(pad).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pad).toHaveCount(0);
+
   // Autosave, then reload: the project reopens with its content.
   await expect(page.locator('.save-status')).toContainText(/Saved/i, { timeout: 5000 });
   await page.reload();
