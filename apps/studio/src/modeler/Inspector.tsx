@@ -28,6 +28,13 @@ import { useStudio } from '../state/store.ts';
 import { useNotationTheme } from '../lib/util.ts';
 
 export type InspectorTab = 'properties' | 'relationships' | 'validation' | 'reference';
+/** The inspector's tabs; the canvas's right rail (Rails.tsx) shows them as icons. */
+export const INSPECTOR_TABS: { id: InspectorTab; label: string }[] = [
+  { id: 'properties', label: 'Properties' },
+  { id: 'relationships', label: 'Relationships' },
+  { id: 'validation', label: 'Validation' },
+  { id: 'reference', label: 'Reference' },
+];
 
 function CommitInput({ value, onCommit, label, id, multiline, placeholder, mono }: { value: string; onCommit: (v: string) => void; label: string; id: string; multiline?: boolean; placeholder?: string; mono?: boolean }) {
   const [v, setV] = useState(value);
@@ -463,7 +470,6 @@ export function Inspector(props: {
   view: View;
   selectedIds: string[];
   tab: InspectorTab;
-  onTab: (t: InspectorTab) => void;
   diagnostics: Diagnostic[];
   onRepair: (r: Repair) => void;
 }) {
@@ -478,22 +484,11 @@ export function Inspector(props: {
     () => (scope === 'all' || selectedIds.length === 0 ? props.diagnostics : props.diagnostics.filter((d) => d.affected.some((id) => selectedIds.includes(id)))),
     [props.diagnostics, scope, selectedIds],
   );
-  const tabs: { id: InspectorTab; label: string }[] = [
-    { id: 'properties', label: 'Properties' },
-    { id: 'relationships', label: 'Relationships' },
-    { id: 'validation', label: `Validation${counts.error ? ` · ${counts.error}` : ''}` },
-    { id: 'reference', label: 'Reference' },
-  ];
+  const title = INSPECTOR_TABS.find((t) => t.id === props.tab)?.label ?? '';
   return (
     <aside className="inspector" id="modeler-inspector" aria-label="Inspector">
-      <div className="tabs tabs--dense" role="tablist" aria-label="Inspector tabs">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" className="tab" aria-selected={props.tab === t.id} onClick={() => props.onTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div className="inspector__body">
+      <h2 className="inspector__title">{title}</h2>
+      <div className="inspector__body" id="modeler-inspector-panel" role="tabpanel" aria-label={title}>
         {props.tab === 'properties' &&
           (element ? (
             <ElementProperties project={project} element={element} view={view} />

@@ -188,7 +188,17 @@ test('modeler side panes collapse, give the canvas the space, and stay collapsed
   // Asking for an inspector tab (validation counter) reopens it.
   await page.getByRole('button', { name: /errors, .* warnings/ }).click();
   await expect(inspector).toBeVisible();
-  await expect(inspector.getByRole('tab', { name: 'Validation' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Validation/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector.getByRole('heading', { name: 'Validation' })).toBeVisible();
+
+  // The right rail's icons pick the tab; the active one hides the inspector, any one reopens it.
+  await page.getByRole('tab', { name: 'Reference' }).click();
+  await expect(inspector.getByRole('heading', { name: 'Reference' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Reference' }).click();
+  await expect(inspector).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Reference' })).toHaveAttribute('aria-selected', 'false');
+  await page.getByRole('tab', { name: 'Properties' }).click();
+  await expect(inspector.getByRole('heading', { name: 'Properties' })).toBeVisible();
 
   // Keyboard: I toggles the inspector from the canvas.
   await page.locator('.am-rf-node').first().click();

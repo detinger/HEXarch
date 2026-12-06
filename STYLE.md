@@ -142,7 +142,7 @@ Use a 1px border for most surface separation. Cards have the smallest shadow; ho
 | --- | --- |
 | Overview | Header → action or workflow cards → recent work / progress |
 | Card collection | Auto-fill columns, minimum `260px`, `16px` gaps |
-| ArchiMate Modeler | Toolbar → flexible React Flow canvas + `420px` inspector, collapsible construct palette |
+| ArchiMate Modeler | Toolbar → construct palette, rail, flexible React Flow canvas, rail, `420px` inspector, rails 34px. The left rail toggles the palette; the right rail toggles the inspector and holds its tabs as icons (the active icon hides it again). Below 820px the rails become thin bars |
 | Analysis configuration | `380px` configuration column + flexible results, `20px` gap |
 | Reference content | `280px` sticky index + flexible article, `24px` gap |
 | Results | Run provenance → summary cards → tabs → traces and tables → supporting paths |
@@ -197,7 +197,7 @@ Disabled buttons use 50% opacity and a not-allowed cursor. Focused inputs use a 
 ### Tabs, chips, and badges
 
 - Tabs sit above a 1px bottom divider. Each tab has `9px 12px` padding, a `6px` icon gap, and weight 550. Selection uses primary text and a 2px bottom border.
-- Tab strips scroll horizontally when needed. Inspector tabs are denser: 13px text and `10px 8px` padding.
+- Tab strips scroll horizontally when needed. Inspector tabs are icons on the canvas's right rail, with a tooltip and the error count as a badge on Validation; the inspector names the open tab in a small uppercase title.
 - Filter chips use `3px 9px` padding, 12px text, a pill radius, and a 1px border. Selection adds primary-soft fill, primary border, and primary text.
 - Status badges are `20px` high with `0 7px` padding, 11px text, weight 650, and a pill radius. Semantic variants use matching foreground/soft pairs and transparent borders.
 

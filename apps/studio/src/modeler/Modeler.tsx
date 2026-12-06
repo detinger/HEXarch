@@ -27,10 +27,6 @@ import {
   ChevronDown,
   Funnel,
   Maximize,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   Plus,
   Redo2,
   Rows3,
@@ -73,6 +69,7 @@ import { allowedRelationships, countBySeverity, validateProject, type Repair } f
 import { LAYOUT_CONVENTIONS, ROUTE_MAX_NODES, applyViewFilter, blockedViewConnections, layoutView, routeViewConnections, snap as snapValue, type ViewFilter } from '@hexarch/archimate-views';
 import { FilterBar } from './FilterBar.tsx';
 import { PaneResizer, useInspectorWidth } from './PaneResizer.tsx';
+import { InspectorRail, PaletteRail } from './Rails.tsx';
 import type { LayoutOptions } from '@hexarch/archimate-core';
 import { useActiveView, useProject, useStudio } from '../state/store.ts';
 import { exportViewPng, exportViewSvg, isTextInput, useNotationTheme } from '../lib/util.ts';
@@ -973,9 +970,6 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       style={inspectorWidth ? ({ '--inspector-width': `${inspectorWidth}px` } as CSSProperties) : undefined}
     >
       <div className="modeler__toolbar" role="toolbar" aria-label="Modeler tools">
-        <button type="button" className="btn btn--icon btn--sm btn--ghost" onClick={() => setPaletteOpen((o) => !o)} aria-label={paletteOpen ? 'Hide palette' : 'Show palette'} aria-expanded={paletteOpen} title={`${paletteOpen ? 'Hide' : 'Show'} palette (P)`}>
-          {paletteOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-        </button>
         <div className="modeler__identity">
           <ProjectIdentity project={project} />
         </div>
@@ -1071,17 +1065,6 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             <Trash2 size={16} />
           </button>
         )}
-        <button
-          type="button"
-          className="btn btn--icon btn--sm btn--ghost"
-          onClick={() => setInspectorOpen((o) => !o)}
-          aria-label={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
-          aria-expanded={inspectorOpen}
-          aria-controls="modeler-inspector"
-          title={`${inspectorOpen ? 'Hide' : 'Show'} inspector (I)`}
-        >
-          {inspectorOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-        </button>
       </div>
 
       <div className="modeler__body" ref={bodyRef}>
@@ -1096,6 +1079,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             onSelectConcept={onPaletteSelect}
           />
         )}
+        <PaletteRail open={paletteOpen} onToggle={() => setPaletteOpen((o) => !o)} />
         <section className="modeler__canvas" aria-label={`Canvas: ${view.name}`}>
           <div className="view-tabs" role="tablist" aria-label="Views">
             {project.views.map((v) => (
@@ -1217,8 +1201,15 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             )}
           </div>
         </section>
+        <InspectorRail
+          open={inspectorOpen}
+          tab={tab}
+          errors={counts.error}
+          onToggle={() => setInspectorOpen((o) => !o)}
+          onTab={(t) => (inspectorOpen && t === tab ? setInspectorOpen(false) : setTab(t))}
+        />
         {inspectorOpen && <PaneResizer width={inspectorWidth} onChange={setInspectorWidth} container={() => bodyRef.current} />}
-        {inspectorOpen && <Inspector project={project} view={view} selectedIds={selection} tab={tab} onTab={setTabState} diagnostics={diagnostics} onRepair={onRepair} />}
+        {inspectorOpen && <Inspector project={project} view={view} selectedIds={selection} tab={tab} diagnostics={diagnostics} onRepair={onRepair} />}
       </div>
 
       {menu?.kind === 'connect' && sourceNode && targetNode && (
