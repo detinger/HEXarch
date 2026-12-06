@@ -54,7 +54,7 @@ export function createProject(init: { name: string; description?: string; id?: s
     views: [{ id: viewId, name: 'Main view', kind: 'manual', documentation: '', nodes: [], connections: [] }],
     generatedViews: [],
     scenarios: [],
-    workspace: { lastViewId: viewId, guidanceMode: 'guided' },
+    workspace: { lastViewId: viewId, guidanceMode: 'beginner' },
   };
 }
 

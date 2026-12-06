@@ -845,7 +845,7 @@ export function applyMigration(
       losses: lossList.length,
       decisions: decisionsApplied,
     },
-    workspace: { lastViewId: views[0].id, guidanceMode: 'guided' },
+    workspace: { lastViewId: views[0].id, guidanceMode: 'beginner' },
   };
   const parsed = ProjectSchema.safeParse(candidate);
   if (!parsed.success) {
