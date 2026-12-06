@@ -198,7 +198,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   /** Selected bendpoint of the selected connection; Delete removes it instead of the connection. */
   const [bendSel, setBendSel] = useState<{ connId: string; index: number } | null>(null);
   const guidance = project.workspace.guidanceMode;
-  const guided = guidance === 'guided';
+  const guided = guidance === 'beginner';
   const edition = project.edition;
 
   const diagnostics = useMemo(() => validateProject(project), [project]);
@@ -1235,7 +1235,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   };
 
   const setWorkspace = useStudio((s) => s.setWorkspace);
-  const setGuidance = (mode: 'guided' | 'expert') => setWorkspace({ guidanceMode: mode });
+  const setGuidance = (mode: 'beginner' | 'expert') => setWorkspace({ guidanceMode: mode });
 
   // ── View tabs ────────────────────────────────────────────────────────────
   const newView = () => {
@@ -1348,8 +1348,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
         <label className="visually-hidden" htmlFor="guidance">
           Guidance mode
         </label>
-        <select id="guidance" className="select select--sm" value={guidance} onChange={(e) => setGuidance(e.target.value as 'guided' | 'expert')} title="Guidance mode: both modes enforce the same rules; Guided adds hints and reading sentences">
-          <option value="guided">Guided</option>
+        <select id="guidance" className="select select--sm" value={guidance} onChange={(e) => setGuidance(e.target.value as 'beginner' | 'expert')} title="Guidance mode: both modes enforce the same rules; Beginner adds hints and reading sentences">
+          <option value="beginner">Beginner</option>
           <option value="expert">Expert</option>
         </select>
         <button

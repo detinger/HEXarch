@@ -276,10 +276,10 @@ export const ProjectSchema = z.object({
   workspace: z
     .object({
       lastViewId: z.string().optional(),
-      // Two modes. A value this build does not know (such as the former 'standard') reads as guided.
-      guidanceMode: z.enum(['guided', 'expert']).default('guided').catch('guided'),
+      // Two modes. A value this build does not know (such as the former 'guided' or 'standard') reads as beginner.
+      guidanceMode: z.enum(['beginner', 'expert']).default('beginner').catch('beginner'),
     })
-    .default({ guidanceMode: 'guided' }),
+    .default({ guidanceMode: 'beginner' }),
 });
 export type Project = z.infer<typeof ProjectSchema>;
 export type ProjectInput = z.input<typeof ProjectSchema>;
