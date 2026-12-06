@@ -77,3 +77,31 @@ test('scrolling pans the canvas', async ({ page }) => {
   await expect.poll(() => viewport.getAttribute('style')).not.toBe(before);
   expect(await page.locator('.am-rf-node.is-selected').count()).toBe(0);
 });
+
+test('selecting an element fades what is not connected to it; H turns it off', async ({ page }) => {
+  await openCampusView(page);
+  const faded = page.locator('.react-flow__node.am-faded');
+  const fadedEdges = page.locator('.react-flow__edge.am-faded');
+  const litEdges = page.locator('.react-flow__edge:not(.am-faded)');
+  await expect(faded).toHaveCount(0);
+
+  await nodeNamed(page, 'Student').click();
+  await expect(nodeNamed(page, 'Student')).not.toHaveClass(/am-faded/);
+  expect(await faded.count()).toBeGreaterThan(0);
+  expect(await fadedEdges.count()).toBeGreaterThan(0);
+  expect(await litEdges.count()).toBeGreaterThan(0);
+  // The elements at the other ends of the lit connections stay lit.
+  const litNodes = await page.locator('.react-flow__node:not(.am-faded)').count();
+  expect(litNodes).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.react-flow__node.am-faded')!).opacity)).toBe('0.4');
+  await page.screenshot({ path: 'test-results/selection-focus.png' });
+
+  await page.keyboard.press('h');
+  await expect(faded).toHaveCount(0);
+  await expect(page.getByRole('button', { name: "Highlight the selection's connections" })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('h');
+  expect(await faded.count()).toBeGreaterThan(0);
+
+  await page.keyboard.press('Escape');
+  await expect(faded).toHaveCount(0);
+});

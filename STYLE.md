@@ -248,7 +248,7 @@ Implement the applicable figures and rules from the authorized [C260 specificati
 
 ### Canvas foundation
 
-Use the inherited neutral canvas, optional faint 16px dot grid, snap guides and separate selection state. Brand and status colors may appear on controls, external outlines and annotated overlays. Keep the official primitive visible in every state. Include a clean print/export treatment with clear monochrome legibility and a separate overlay legend when analysis is included.
+Use the inherited neutral canvas, optional faint 16px dot grid, snap guides and separate selection state. While something is selected, elements and connections not connected to it fade to 40% opacity (a toggle turns this off); exports never fade. Brand and status colors may appear on controls, external outlines and annotated overlays. Keep the official primitive visible in every state. Include a clean print/export treatment with clear monochrome legibility and a separate overlay legend when analysis is included.
 
 ### SVG primitive and representation registry
 
