@@ -47,7 +47,7 @@ Studio builds to static files and needs no server: projects stay in each visitor
 - **Netlify:** `netlify.toml` runs `npm run build` (the viewer template, then Studio) and publishes `apps/studio/dist`. Node comes from `.nvmrc`. Studio uses hash routes (`#/modeler`), so there are no redirect rules. The file also sets basic security headers and long caching for the hashed files in `assets/`.
 - **Other hosts:** serve `apps/studio/dist` as it is. Paths are relative, so a subfolder works too.
 
-A public site shows the same notices as a local build: pre-release status, no conformance claim, and non-profit educational use.
+A public site shows the same notices as a local build: pre-release status, no conformance claim, and non-profit educational use. The build also writes `THIRD-PARTY-NOTICES.txt` beside `index.html` (linked from the Overview page), with the licence text of every bundled npm package.
 
 ## What works in this build
 

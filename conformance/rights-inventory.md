@@ -38,21 +38,21 @@ Each exported HTML file embeds these packages. `scripts/inline-viewer.mjs` embed
 
 ## Studio runtime dependencies
 
+The Studio build writes `THIRD-PARTY-NOTICES.txt` beside `index.html`, with the licence text of every npm package that ends up in the build: the main bundle, the simulation worker, and the offline viewer the Studio carries for HTML export. `scripts/vite-bundled-packages.ts` records the packages and `scripts/license-notices.ts` reads their licence files; the viewer build uses the same two modules. The Overview page links to the file. The generated file is authoritative; the table below records what it listed for this release.
+
 | Package | Version | Licence |
 | --- | --- | --- |
 | react, react-dom, scheduler | 19.3.1 / 0.28.0 | MIT |
-| @xyflow/react, @xyflow/system | 12.12.1 / 0.0.84 | MIT. The React Flow attribution stays visible, as its maintainers ask of users without a Pro subscription. |
+| @xyflow/react, @xyflow/system | 12.12.1 / 0.0.84 | MIT. The canvas hides React Flow's attribution badge (`proOptions.hideAttribution`), which the MIT licence allows; the licence text ships in `THIRD-PARTY-NOTICES.txt`. |
 | d3-zoom, d3-drag, d3-selection, d3-interpolate, d3-transition, d3-dispatch, d3-color, d3-timer | 3.x | ISC |
 | d3-ease | 3.0.2 | BSD-3-Clause |
 | classcat | 5.0.5 | MIT |
-| zustand | 5.1.0 | MIT |
-| react-router, react-router-dom | 7.18.5 | MIT |
-| cookie, set-cookie-parser (via react-router) | 1.1.1 / 2.7.3 | MIT |
+| zustand | 5.1.0 (Studio state) and 4.5.7 (inside @xyflow/react) | MIT |
+| react-router | 7.18.5 | MIT. react-router-dom only re-exports it and adds no code; its cookie dependencies are not bundled. |
 | use-sync-external-store | 1.7.0 | MIT |
 | lucide-react | 1.72.0 | ISC |
 | zod | 4.6.7 | MIT |
-
-The Studio build does not yet ship a generated notices file. **Open item:** produce one in the Studio build, as is already done for the viewer.
+| rolldown (runtime helper only) | 1.2.19 | MIT |
 
 ## Fonts
 
