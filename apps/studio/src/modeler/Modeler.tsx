@@ -165,6 +165,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   const [edgeLabelEdit, setEdgeLabelEdit] = useState<{ relId: string; x: number; y: number; value: string } | null>(null);
   const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
   const [connectDialog, setConnectDialog] = useState<{ anchorId: string; direction: 'from' | 'to' } | null>(null);
+  /** Occurrence whose context pad is open. The pad opens only on right-click (or Shift+F10), never on selection. */
+  const [padFor, setPadFor] = useState<string | null>(null);
   const guidance = project.workspace.guidanceMode;
   const guided = guidance === 'guided';
   const edition = project.edition;
@@ -182,7 +184,14 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   useEffect(() => {
     setOverrides({});
     setMenu(null);
+    setPadFor(null);
   }, [view.id]);
+  // The pad belongs to one selected element: any other selection closes it.
+  useEffect(() => {
+    if (!padFor) return;
+    const conceptId = view.nodes.find((n) => n.id === padFor)?.conceptId;
+    if (!conceptId || selection.length !== 1 || selection[0] !== conceptId) setPadFor(null);
+  }, [padFor, selection, view.nodes]);
 
   const boxOf = useCallback(
     (occId: string) => {
@@ -302,16 +311,30 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   };
 
   const onPad = useCallback(
-    (action: 'add' | 'connect-from' | 'connect-to' | 'explain', occId: string) => {
+    (action: 'add' | 'connect' | 'explain', occId: string) => {
       const n = view.nodes.find((x) => x.id === occId);
+      setPadFor(null);
       if (!n) return;
       if (action === 'explain') return setTab('reference');
-      if (action === 'connect-from' || action === 'connect-to') return setConnectDialog({ anchorId: n.conceptId, direction: action === 'connect-from' ? 'from' : 'to' });
+      // The dialog itself switches between “from” and “to”.
+      if (action === 'connect') return setConnectDialog({ anchorId: n.conceptId, direction: 'from' });
       const r = wrapper.current?.getBoundingClientRect();
       const screen = rf.flowToScreenPosition({ x: n.x + n.w + 40, y: n.y });
       setMenu({ kind: 'add', x: Math.min(screen.x, (r?.right ?? 800) - 360), y: screen.y, anchorOcc: occId, at: { x: n.x + n.w + 120, y: n.y + n.h / 2 }, direction: 'from' });
     },
     [rf, view.nodes],
+  );
+
+  const closePad = useCallback(() => setPadFor(null), []);
+  /** Right-click selects the element alone and opens its pad instead of the browser menu. */
+  const onNodeContextMenu = useCallback(
+    (e: ReactMouseEvent, node: ArchimateNode) => {
+      e.preventDefault();
+      setMenu(null);
+      select([node.data.conceptId], 'modeler');
+      setPadFor(node.data.typeId === JUNCTION_TYPE ? null : node.id);
+    },
+    [select],
   );
 
   const updateNodeInternals = useUpdateNodeInternals();
@@ -409,12 +432,13 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const selected = selectedSet.has(n.conceptId);
       // `single` only matters for the selected node (context pad and resizer).
       const single = selected && selection.length === 1;
+      const padOpen = single && padFor === n.id;
       const hidden = filterResult ? !filterResult.visibleNodeIds.has(n.id) : false;
       const occurrences = occurrenceCounts.get(n.conceptId) ?? 1;
       const isContainer = containerIds.has(n.id);
       const parent = n.parentId ? nodeById.get(n.parentId) : undefined;
       const parentAbs = parent ? absPos(parent) : undefined;
-      return reuse(prev, next, n.id, [n, e, override, selected, single, hidden, occurrences, isContainer, parentAbs?.x, parentAbs?.y, onPad, onResized, onRename], () => {
+      return reuse(prev, next, n.id, [n, e, override, selected, single, padOpen, hidden, occurrences, isContainer, parentAbs?.x, parentAbs?.y, onPad, onResized, onRename], () => {
         const o = override ?? {};
         const width = o.w ?? n.w;
         const height = o.h ?? n.h;
@@ -450,6 +474,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             junctionType: e?.junctionType,
             occurrences,
             single,
+            padOpen,
             locked: n.locked,
             isContainer,
             onPad,
@@ -461,7 +486,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     });
     nodeCache.current = next;
     return out;
-  }, [orderedNodes, nodeById, containerIds, project.elements, overrides, selectedSet, occurrenceCounts, selection.length, onPad, onResized, onRename, filterResult]);
+  }, [orderedNodes, nodeById, containerIds, project.elements, overrides, selectedSet, occurrenceCounts, selection.length, padFor, onPad, onResized, onRename, filterResult]);
 
   const edgeCache = useRef(new Map<string, Cached<ArchimateEdge>>());
   const edges: ArchimateEdge[] = useMemo(() => {
@@ -885,15 +910,24 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const next = order[(cur + (k === 'j' ? 1 : -1) + order.length) % order.length];
       select([next.conceptId], 'keyboard');
     } else if (k === 'Escape') {
+      // First Escape closes an open pad and keeps the selection; the next clears the selection.
+      if (padFor) return setPadFor(null);
       select([], 'modeler');
       setMenu(null);
+    } else if ((k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) && selection.length === 1) {
+      e.preventDefault();
+      const occ = view.nodes.find((n) => n.conceptId === selection[0]);
+      if (occ && project.elements[occ.conceptId]?.type !== JUNCTION_TYPE) {
+        setPadFor(occ.id);
+        requestAnimationFrame(() => wrapper.current?.querySelector<HTMLButtonElement>('.am-context-pad button')?.focus());
+      }
     } else if (k.startsWith('Arrow') && selectedNodes.length) {
       e.preventDefault();
       const d = e.shiftKey ? 16 : 1;
       const dx = k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0;
       const dy = k === 'ArrowUp' ? -d : k === 'ArrowDown' ? d : 0;
       commit('Nudge', (p) => moveNodes(p, view.id, Object.fromEntries(selectedNodes.map((n) => [n.id, { x: n.x + dx, y: n.y + dy }]))));
-    } else if (k === 'Enter' && selection.length === 1 && project.elements[selection[0]]) {
+    } else if (k === 'Enter' && selection.length === 1 && project.elements[selection[0]] && !(e.target as HTMLElement).closest('.am-context-pad')) {
       e.preventDefault();
       setConnectDialog({ anchorId: selection[0], direction: 'from' });
     }
@@ -1104,7 +1138,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               e.dataTransfer.dropEffect = 'copy';
             }}
             onDrop={onDrop}
-            aria-label="Diagram canvas. Keys: Delete removes from view, Shift+Delete deletes from model, J/K select next/previous, arrows move, Enter connects, F fits, G toggles snap, L arranges, P toggles the palette, I toggles the inspector."
+            aria-label="Diagram canvas. Keys: Delete removes from view, Shift+Delete deletes from model, J/K select next/previous, arrows move, Enter connects, Shift+F10 opens the element’s actions, F fits, G toggles snap, L arranges, P toggles the palette, I toggles the inspector."
           >
             <MarkerDefs prefix={markerPrefix} theme={theme} />
             <ReactFlow<ArchimateNode, ArchimateEdge>
@@ -1114,7 +1148,9 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
+              onNodeDragStart={closePad}
               onNodeDragStop={onNodeDragStop}
+              onNodeContextMenu={onNodeContextMenu}
               onConnectStart={onConnectStart}
               onConnectEnd={onConnectEnd}
               onEdgeDoubleClick={onEdgeDoubleClick}
@@ -1173,8 +1209,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                 <p>Drag a construct from the palette, or reuse an element from the Model tab.</p>
                 {guided && (
                   <p className="hint">
-                    Tip: after adding an element, use its Add or Connect from buttons for valid next steps. Drag one construct
-                    onto another to nest it, and double-click a connection to label it. The <strong>?</strong> button lists every gesture.
+                    Tip: right-click an element to add a related one, connect it or explain it; only valid next steps are offered.
+                    Drag one construct onto another to nest it, and double-click a connection to label it. The <strong>?</strong> button lists every gesture.
                   </p>
                 )}
               </div>
@@ -1223,6 +1259,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           <dl className="gesture-list">
             {(
               [
+                ['Element actions', 'Right-click an element (or select it and press Shift+F10) for Add, Connect and Explain.'],
                 ['Connect', 'Drag from a blue handle on an element to another element, or to empty canvas to add a related one.'],
                 ['Nest', 'Drag a construct onto another to place it inside. This records the structural relationship the pair allows — composition, aggregation, assignment or realization.'],
                 ['Un-nest', 'Drag a nested construct out. The relationship stays and is drawn as a connection line.'],
