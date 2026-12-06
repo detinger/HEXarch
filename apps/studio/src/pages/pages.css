@@ -7,6 +7,15 @@
   border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 12px; font-variant-numeric: tabular-nums;
 }
 @media (max-width: 960px) { .hero { grid-template-columns: minmax(0, 1fr); } }
+/* Overview sections: room between them, the heading close to its own content. */
+.overview__section { margin-bottom: 40px; }
+.overview__section > h2 { margin-bottom: 14px; }
+.overview__reset { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.overview__reset h3 { margin: 0; }
+.overview__reset p { margin: 6px 0 0; max-width: 72ch; }
+@media (max-width: 700px) { .overview__reset { flex-direction: column; align-items: flex-start; } }
+.about-notice { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border); }
+.about-notice p { margin: 0 0 8px; max-width: 110ch; }
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }

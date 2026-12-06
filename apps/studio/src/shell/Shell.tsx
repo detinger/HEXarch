@@ -276,13 +276,24 @@ function Toasts() {
 }
 
 /** Pre-release scope statement (PLAN.md 4.4 item 5). */
-/** Purpose, testing status, license and trademark attribution, shown on the Overview page. */
+/**
+ * Purpose, testing status, license and trademark attribution, shown on the Overview page, with the
+ * third-party notices the build writes beside index.html (apps/studio/vite.config.ts).
+ */
 export function AboutNotice() {
   return (
-    <footer className="hint" style={{ marginTop: 32 }}>
-      HEXarch is a non-profit project made solely for educational purposes. It has not been tested against the licensed ArchiMate® specification or
-      certified by The Open Group, and it is not intended for production use. Released under the MIT License. ArchiMate® is a registered trademark of
-      The Open Group; HEXarch is not affiliated with or endorsed by The Open Group.
+    <footer className="hint about-notice">
+      <p>
+        HEXarch is a non-profit project made solely for educational purposes. It has not been tested against the licensed ArchiMate® specification or
+        certified by The Open Group, and it is not intended for production use. Released under the MIT License. ArchiMate® is a registered trademark of
+        The Open Group; HEXarch is not affiliated with or endorsed by The Open Group.
+      </p>
+      <p>
+        <a href="./THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">
+          Third-party notices
+        </a>{' '}
+        — the open-source packages this build includes, with their licence texts.
+      </p>
     </footer>
   );
 }

@@ -16,7 +16,7 @@
  * @hexarch/publisher, so the notices are escaped with exactly the bundle's rules.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -84,16 +84,18 @@ if (styleLinks.length === 1) {
 
 // ── Third-party license notices for what is actually bundled ─────────────────
 const bundled = JSON.parse(read(join(DIST, 'bundled-packages.json')));
-const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
+let readLicenseNotice;
+try {
+  ({ readLicenseNotice } = await import('./license-notices.ts'));
+} catch (err) {
+  fail(`cannot load scripts/license-notices.ts (${err instanceof Error ? err.message : err}).`);
+}
 const notices = bundled.map((pkg) => {
-  if (!pkg.dir || !existsSync(pkg.dir)) fail(`cannot find package directory for ${pkg.name}`);
-  const manifest = JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf8'));
-  const files = readdirSync(pkg.dir).filter((f) => LICENSE_FILE.test(f)).sort();
-  if (files.length === 0) fail(`no LICENSE file in ${pkg.dir} for bundled package ${pkg.name}`);
-  const notice = readdirSync(pkg.dir).filter((f) => /^notice(\.(md|txt))?$/i.test(f));
-  const text = [...files, ...notice].map((f) => readFileSync(join(pkg.dir, f), 'utf8').trim()).join('\n\n');
-  const license = typeof manifest.license === 'string' ? manifest.license : (manifest.license?.type ?? 'SEE LICENSE TEXT');
-  return { name: pkg.name, version: manifest.version ?? pkg.version ?? '', license, text };
+  try {
+    return readLicenseNotice(pkg);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
 });
 for (const required of ['react', 'react-dom', 'scheduler']) {
   if (!notices.some((n) => n.name === required)) fail(`expected ${required} among bundled packages; bundled: ${notices.map((n) => n.name).join(', ')}`);

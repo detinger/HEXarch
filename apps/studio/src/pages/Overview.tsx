@@ -48,60 +48,63 @@ export function OverviewPage() {
         <PrereleaseNotice />
       </section>
 
-      <h2>Workflow</h2>
-      <div className="card-grid" style={{ marginBottom: 28 }}>
-        {STEPS.map((s, i) => (
-          <Link key={s.to} to={s.to} className="card card--link">
-            <div className="card__title">
-              <h3>
-                <span className="step-num">{i + 1}</span> {s.title}
-              </h3>
-              <s.icon size={18} aria-hidden="true" className="subtle" />
-            </div>
-            <p className="muted" style={{ margin: 0 }}>
-              {s.text}
-            </p>
-          </Link>
-        ))}
-      </div>
-
-      <h2>Recent projects</h2>
-      {projects.length === 0 ? (
-        <p className="muted">No projects yet. Start from the example above or create one.</p>
-      ) : (
-        <ul className="row-list card" style={{ padding: 6 }}>
-          {projects.slice(0, 6).map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                className="row row--interactive"
-                onClick={async () => {
-                  if (await open(p.id)) navigate('/modeler');
-                }}
-              >
-                <span className="row__label">{p.name}</span>
-                <span className="row__meta num">
-                  {p.elementCount} elements · {p.viewCount} views · rev {p.revision} · {new Date(p.updatedAt).toLocaleString()}
-                </span>
-              </button>
-            </li>
+      <section className="overview__section" aria-labelledby="overview-workflow">
+        <h2 id="overview-workflow">Workflow</h2>
+        <div className="card-grid">
+          {STEPS.map((s, i) => (
+            <Link key={s.to} to={s.to} className="card card--link">
+              <div className="card__title">
+                <h3>
+                  <span className="step-num">{i + 1}</span> {s.title}
+                </h3>
+                <s.icon size={18} aria-hidden="true" className="subtle" />
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                {s.text}
+              </p>
+            </Link>
           ))}
-        </ul>
-      )}
-      <h2>Start clean</h2>
-      <div className="card">
-        <div className="card__title">
+        </div>
+      </section>
+
+      <section className="overview__section" aria-labelledby="overview-recent">
+        <h2 id="overview-recent">Recent projects</h2>
+        {projects.length === 0 ? (
+          <p className="muted">No projects yet. Start from the example above or create one.</p>
+        ) : (
+          <ul className="row-list card" style={{ padding: 6 }}>
+            {projects.slice(0, 6).map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className="row row--interactive"
+                  onClick={async () => {
+                    if (await open(p.id)) navigate('/modeler');
+                  }}
+                >
+                  <span className="row__label">{p.name}</span>
+                  <span className="row__meta num">
+                    {p.elementCount} elements · {p.viewCount} views · rev {p.revision} · {new Date(p.updatedAt).toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="overview__section" aria-labelledby="overview-clean">
+        <h2 id="overview-clean">Start clean</h2>
+        <div className="card overview__reset">
           <div>
-            <h3 style={{ margin: 0 }}>Reset this browser</h3>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              Remove every project, revision history, simulation run and saved lesson progress stored here. Appearance settings are kept.
-            </p>
+            <h3>Reset this browser</h3>
+            <p className="muted">Remove every project, revision history, simulation run and saved lesson progress stored here. Appearance settings are kept.</p>
           </div>
           <button type="button" className="btn btn--danger" onClick={() => setConfirmReset(true)}>
             <Trash2 size={16} /> Delete everything
           </button>
         </div>
-      </div>
+      </section>
 
       <AboutNotice />
 
