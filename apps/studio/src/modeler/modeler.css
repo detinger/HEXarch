@@ -202,6 +202,13 @@
 .am-bendpoint-hit { fill: transparent; stroke: none; }
 .am-bendpoint { fill: var(--bg-elevated); stroke: var(--canvas-selection); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .am-bendpoint-handle:hover .am-bendpoint { stroke-width: 3; }
+/* Multi-selection frame: dashed outline below the elements; its border is a grip that moves the group. */
+.am-selection-frame { position: absolute; left: 0; top: 0; overflow: visible; z-index: -1; pointer-events: none; }
+.am-selection-frame__line { fill: none; stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.am-selection-frame__grip { fill: none; stroke: transparent; pointer-events: stroke; cursor: move; }
+.am-selection-tools { display: flex; align-items: center; gap: 1px; padding: 3px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+/* React Flow's own selection box after a marquee would cover the elements; the frame above replaces it. */
+.modeler__flow .react-flow__nodesselection { display: none; }
 .am-align-guides { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1001; }
 .am-align-guides line { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .am-bend-guide { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }

@@ -72,6 +72,8 @@ import { FilterBar } from './FilterBar.tsx';
 import { PaneResizer, useInspectorWidth } from './PaneResizer.tsx';
 import { InspectorRail, PaletteRail } from './Rails.tsx';
 import { ALIGN_SNAP_PX, alignBox, type Box, type Guide } from './alignSnap.ts';
+import { alignItems, boundsOfBoxes, distributeItems, type AlignMode, type DistributeAxis } from './arrangeSelection.ts';
+import { SelectionFrame } from './SelectionFrame.tsx';
 import type { LayoutOptions } from '@hexarch/archimate-core';
 import { useActiveView, useProject, useStudio } from '../state/store.ts';
 import { exportViewPng, exportViewSvg, isTextInput, useNotationTheme } from '../lib/util.ts';
@@ -351,6 +353,15 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     dragPrimary.current = node.id;
     dragFree.current = e.altKey;
   }, []);
+  /** A plain click (no drag) on an element of a multi-selection selects that element alone, as in Archi. */
+  const onNodeClick = useCallback(
+    (e: ReactMouseEvent, node: ArchimateNode) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const current = useStudio.getState().selection.conceptIds;
+      if (current.length > 1 && current.includes(node.data.conceptId)) select([node.data.conceptId], 'modeler');
+    },
+    [select],
+  );
   const onNodeDrag = useCallback((e: MouseEvent | TouchEvent) => {
     dragFree.current = e.altKey;
   }, []);
@@ -899,6 +910,88 @@ function Modeler({ project, view }: { project: Project; view: View }) {
 
   // ── Selection moves and arrange ──────────────────────────────────────────
   const selectedNodes = view.nodes.filter((n) => selectedSet.has(n.conceptId) && !n.locked);
+
+  // ── Multi-selection: frame, align, distribute, move by the frame ──────────
+  /** Selected elements whose container is not selected too (a container carries its children). */
+  const selectedRoots = selectedNodes.filter((n) => {
+    for (let p = n.parentId; p; p = nodeById.get(p)?.parentId) if (selectedNodes.some((s) => s.id === p)) return false;
+    return true;
+  });
+  const frameBox = selectedRoots.length >= 2 ? boundsOfBoxes(selectedRoots.map((n) => boxOf(n.id)!)) : null;
+  /** Absolute positions for `moved` roots plus the nested subtree each carries along. */
+  const withSubtrees = (moved: Record<string, Pt>) => {
+    const positions: Record<string, Pt> = {};
+    for (const [id, p] of Object.entries(moved)) {
+      const b = boxOf(id)!;
+      positions[id] = p;
+      for (const d of descendantNodeIds(view, id)) {
+        const db = boxOf(d)!;
+        positions[d] = { x: db.x + p.x - b.x, y: db.y + p.y - b.y };
+      }
+    }
+    return positions;
+  };
+  const commitSelectionMove = (label: string, positions: Record<string, Pt>) => {
+    if (!Object.keys(positions).length) return false;
+    const seeds = [...Object.keys(positions), ...selectedRoots.map((n) => n.parentId).filter((p): p is string => !!p)];
+    return commit(label, (p) => fitContainersToChildren(moveNodesKeepingRoutes(p, view.id, positions), view.id, seeds));
+  };
+  const onAlignSelection = (mode: AlignMode) =>
+    commitSelectionMove(`Align ${mode}`, withSubtrees(alignItems(selectedRoots.map((n) => ({ id: n.id, box: boxOf(n.id)! })), mode)));
+  const onDistributeSelection = (axis: DistributeAxis) =>
+    commitSelectionMove(`Distribute ${axis}ly`, withSubtrees(distributeItems(selectedRoots.map((n) => ({ id: n.id, box: boxOf(n.id)! })), axis)));
+  const frameDrag = useRef<{ start: Record<string, Pt>; roots: string[]; delta: Pt } | null>(null);
+  const onFrameDragStart = () => {
+    const ids = new Set<string>();
+    for (const n of selectedRoots) {
+      ids.add(n.id);
+      for (const d of descendantNodeIds(view, n.id)) ids.add(d);
+    }
+    const start: Record<string, Pt> = {};
+    for (const id of ids) {
+      const b = boxOf(id);
+      if (b) start[id] = { x: b.x, y: b.y };
+    }
+    frameDrag.current = { start, roots: selectedRoots.map((n) => n.id), delta: { x: 0, y: 0 } };
+    setPadFor(null);
+  };
+  const onFrameDragMove = (d: Pt, free: boolean) => {
+    const fd = frameDrag.current;
+    if (!fd || !frameBox) return;
+    // Grid first (on the frame's corner), then smart guides against everything not moving.
+    let dx = snapOn ? snapValue(frameBox.x + d.x) - frameBox.x : d.x;
+    let dy = snapOn ? snapValue(frameBox.y + d.y) - frameBox.y : d.y;
+    const group = boundsOfBoxes(fd.roots.map((id) => ({ ...boxOf(id)!, x: fd.start[id].x, y: fd.start[id].y })));
+    let guides: Guide[] = [];
+    if (!free) {
+      const others = view.nodes.filter((n) => !fd.start[n.id]).map((n) => boxOf(n.id)!);
+      const s = alignBox({ ...group, x: group.x + dx, y: group.y + dy }, others, ALIGN_SNAP_PX / (rf.getZoom() || 1));
+      dx += s.dx;
+      dy += s.dy;
+      guides = s.guides;
+    }
+    fd.delta = { x: dx, y: dy };
+    setAlignGuides(guides);
+    setOverrides((o) => {
+      const next = { ...o };
+      for (const [id, p] of Object.entries(fd.start)) next[id] = { ...next[id], x: p.x + dx, y: p.y + dy };
+      return next;
+    });
+  };
+  const onFrameDragEnd = () => {
+    const fd = frameDrag.current;
+    frameDrag.current = null;
+    setAlignGuides([]);
+    if (!fd) return;
+    const positions: Record<string, Pt> = {};
+    if (fd.delta.x || fd.delta.y) for (const [id, p] of Object.entries(fd.start)) positions[id] = { x: Math.round((p.x + fd.delta.x) * 2) / 2, y: Math.round((p.y + fd.delta.y) * 2) / 2 };
+    commitSelectionMove(`Move ${Object.keys(positions).length} elements`, positions);
+    setOverrides((o) => {
+      const rest = { ...o };
+      for (const id of Object.keys(fd.start)) delete rest[id];
+      return rest;
+    });
+  };
   const arrange = (kind: LayoutOptions['kind'] = 'domain-bands', orientation: 'vertical' | 'horizontal' = 'vertical') => {
     const positions = layoutView(project, view, { kind, orientation });
     if (Object.keys(positions).length === 0) return;
@@ -1249,6 +1342,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               onEdgesChange={onEdgesChange}
               onNodeDragStart={onNodeDragStart}
               onNodeDrag={onNodeDrag}
+              onNodeClick={onNodeClick}
               onNodeDragStop={onNodeDragStop}
               onNodeContextMenu={onNodeContextMenu}
               onConnectStart={onConnectStart}
@@ -1261,6 +1355,12 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               snapToGrid={snapOn}
               snapGrid={[16, 16]}
               deleteKeyCode={null}
+              // As in Archi: dragging on empty canvas draws a selection rectangle. The view pans by
+              // scrolling (two fingers on a trackpad), Space+drag or the middle button; ⌘/Ctrl+scroll
+              // or a pinch zooms.
+              selectionOnDrag
+              panOnDrag={[1]}
+              panOnScroll
               selectionKeyCode="Shift"
               multiSelectionKeyCode={['Meta', 'Control']}
               zoomOnDoubleClick={false}
@@ -1278,6 +1378,17 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                     <BandUnderlay bands={view.bands} />
                   </svg>
                 </ViewportPortal>
+              )}
+              {frameBox && (
+                <SelectionFrame
+                  box={frameBox}
+                  nodeIds={selectedRoots.map((n) => n.id)}
+                  onAlign={onAlignSelection}
+                  onDistribute={onDistributeSelection}
+                  onDragStart={onFrameDragStart}
+                  onDragMove={onFrameDragMove}
+                  onDragEnd={onFrameDragEnd}
+                />
               )}
               {alignGuides.length > 0 && (
                 <ViewportPortal>
@@ -1412,6 +1523,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                 ['Element actions', 'Right-click an element (or select it and press Shift+F10) for Add, Connect and Explain.'],
                 ['Connect', 'Drag from a blue handle on an element to another element, or to empty canvas to add a related one.'],
                 ['Move', 'Drag an element: it snaps into line with the edges and centres of other elements, and a guide shows the line (hold ⌥/Alt to place it freely). Connection segments that ran straight into it stay straight.'],
+                ['Select several', 'Drag on empty canvas to draw a selection rectangle, or ⌘/Ctrl+click elements to add or remove them. A dashed frame surrounds them, with Align and Distribute above it; drag the frame or any selected element to move them together.'],
+                ['Pan and zoom', 'Scroll, or swipe with two fingers, to pan; Space+drag or the middle mouse button also pans. ⌘/Ctrl+scroll or a pinch zooms.'],
                 ['Nest', 'Drag a construct onto another to place it inside. This records the structural relationship the pair allows — composition, aggregation, assignment or realization.'],
                 ['Un-nest', 'Drag a nested construct out. The relationship stays and is drawn as a connection line.'],
                 ['Label a connection', 'Double-click the connection and type; Enter saves, Esc cancels.'],
