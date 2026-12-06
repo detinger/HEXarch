@@ -198,7 +198,12 @@
 .gesture-list__row { display: grid; grid-template-columns: 1fr; gap: 1px; }
 .gesture-list dt { font-weight: 650; font-size: 12px; color: var(--text); }
 .gesture-list dd { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.35; }
-.am-bendpoint { fill: var(--bg-elevated); stroke: var(--canvas-selection); stroke-width: 2; cursor: move; }
+.am-bendpoint-handle { pointer-events: all; cursor: move; }
+.am-bendpoint-hit { fill: transparent; stroke: none; }
+.am-bendpoint { fill: var(--bg-elevated); stroke: var(--canvas-selection); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.am-bendpoint-handle:hover .am-bendpoint { stroke-width: 3; }
+.am-bend-guide { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.am-bendpoint-handle.is-selected .am-bendpoint { fill: var(--canvas-selection); }
 /* No visible resize indicators: grab the outline itself. Corner controls give diagonal resize,
    the edge controls horizontal/vertical; both are invisible with a widened hit area for the cursor. */
 .am-resize-handle { width: 14px !important; height: 14px !important; border: none !important; background: transparent !important; }
