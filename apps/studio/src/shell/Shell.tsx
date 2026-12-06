@@ -87,6 +87,9 @@ function ThemeSwitch({ compact }: { compact: boolean }) {
   );
 }
 
+/** Viewport width from which the Modeler leaves the main menu expanded by default. */
+const WIDE_CANVAS = '(min-width: 1600px)';
+
 export function Shell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -111,16 +114,33 @@ export function Shell({ children }: { children: ReactNode }) {
   const saveCopy = useStudio((s) => s.saveAsCopy);
   const location = useLocation();
   const bleed = location.pathname.startsWith('/modeler');
+  // Below 1600px the Modeler's canvas sits between menu, palette, rails and inspector and gets cramped,
+  // so the menu starts collapsed there. Expanding it by hand keeps it open for the session.
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || window.matchMedia(WIDE_CANVAS).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE_CANVAS);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const [keepOpen, setKeepOpen] = useState(false);
+  const autoCollapsed = bleed && !wide && !keepOpen;
+  const isCollapsed = collapsed || autoCollapsed;
+  const toggleNav = () => {
+    if (!isCollapsed) return setCollapsed(true);
+    setCollapsed(false);
+    if (autoCollapsed) setKeepOpen(true);
+  };
 
   return (
-    <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>
+    <div className="shell" data-sidebar={isCollapsed ? 'collapsed' : 'expanded'}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
       <nav className="sidebar" aria-label="Primary">
         <div className="sidebar__brand">
           <BrandMark />
-          {!collapsed && (
+          {!isCollapsed && (
             <div className="sidebar__wordmark">
               <span className="sidebar__name-row">
                 <Wordmark className="sidebar__name" />
@@ -135,27 +155,27 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="sidebar__nav">
           {NAV.map((g, gi) => (
             <div key={gi} className="sidebar__group">
-              {g.group && <div className={collapsed ? 'visually-hidden' : 'sidebar__group-label'}>{g.group}</div>}
+              {g.group && <div className={isCollapsed ? 'visually-hidden' : 'sidebar__group-label'}>{g.group}</div>}
               {g.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) => `sidebar__link${isActive ? ' is-active' : ''}${item.needsProject && !project ? ' is-dim' : ''}`}
-                  title={collapsed ? item.label : undefined}
+                  title={isCollapsed ? item.label : undefined}
                 >
                   <item.icon size={18} aria-hidden="true" />
-                  <span className={collapsed ? 'visually-hidden' : undefined}>{item.label}</span>
+                  <span className={isCollapsed ? 'visually-hidden' : undefined}>{item.label}</span>
                 </NavLink>
               ))}
             </div>
           ))}
         </div>
         <div className="sidebar__footer">
-          <ThemeSwitch compact={collapsed} />
-          <button type="button" className="sidebar__link sidebar__utility" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
-            {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
-            <span className={collapsed ? 'visually-hidden' : undefined}>{collapsed ? 'Expand navigation' : 'Collapse navigation'}</span>
+          <ThemeSwitch compact={isCollapsed} />
+          <button type="button" className="sidebar__link sidebar__utility" onClick={toggleNav} aria-expanded={!isCollapsed}>
+            {isCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+            <span className={isCollapsed ? 'visually-hidden' : undefined}>{isCollapsed ? 'Expand navigation' : 'Collapse navigation'}</span>
           </button>
         </div>
       </nav>

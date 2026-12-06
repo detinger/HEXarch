@@ -249,3 +249,23 @@ test('canvas has no minimap or attribution; the inspector resizes by drag and ke
   await page.keyboard.press('Enter');
   await expect.poll(width).toBe(w0);
 });
+
+test('the main menu starts collapsed over a narrow Modeler and stays open once expanded', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${STUDIO}#/examples`);
+  const shell = page.locator('.shell');
+  await expect(shell).toHaveAttribute('data-sidebar', 'expanded');
+  await page.getByRole('article', { name: 'Campus service outage' }).getByRole('button', { name: 'View completed' }).click();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await expect(shell).toHaveAttribute('data-sidebar', 'collapsed');
+
+  await page.getByRole('button', { name: 'Expand navigation' }).click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'expanded');
+  await page.getByRole('link', { name: 'Examples' }).click();
+  await page.getByRole('link', { name: 'Modeler' }).click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'expanded');
+
+  // Wide enough, the Modeler leaves the menu as the user set it.
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await expect(shell).toHaveAttribute('data-sidebar', 'expanded');
+});
