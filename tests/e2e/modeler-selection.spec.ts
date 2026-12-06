@@ -20,15 +20,17 @@ async function openCampusView(page: Page) {
   await expect(nodeNamed(page, 'Student')).toBeVisible();
 }
 
-test('dragging on empty canvas selects with a rectangle; the frame offers Align and Distribute', async ({ page }) => {
+test('right-dragging on empty canvas selects with a rectangle; the frame offers Align and Distribute', async ({ page }) => {
   await openCampusView(page);
   // Rectangle around the business row: Student … Coursework submission.
   const first = (await nodeNamed(page, 'Student').boundingBox())!;
   const last = (await nodeNamed(page, 'Coursework submission').boundingBox())!;
   await page.mouse.move(first.x - 20, first.y - 20);
-  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
   await page.mouse.move(last.x + last.width + 20, last.y + last.height + 20, { steps: 8 });
-  await page.mouse.up();
+  await expect(page.locator('.am-marquee')).toBeVisible();
+  await page.mouse.up({ button: 'right' });
+  await expect(page.locator('.am-marquee')).toHaveCount(0);
   await expect(page.locator('.am-rf-node.is-selected')).toHaveCount(4);
   await expect(page.locator('.am-selection-frame__line')).toHaveCount(1);
   const tools = page.getByRole('toolbar', { name: 'Arrange 4 selected elements' });
@@ -67,15 +69,37 @@ test('dragging on empty canvas selects with a rectangle; the frame offers Align 
   expect((await flowBox(page, 'Student')).y).toBe(a.y);
 });
 
-test('scrolling pans the canvas', async ({ page }) => {
+test('dragging empty canvas and scrolling pan the canvas; Shift+drag selects', async ({ page }) => {
   await openCampusView(page);
   const viewport = page.locator('.react-flow__viewport');
-  const before = await viewport.getAttribute('style');
   const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+  // An empty spot left of the diagram.
+  const at = { x: pane.x + 20, y: pane.y + pane.height / 2 };
+
+  let before = await viewport.getAttribute('style');
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 120, at.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => viewport.getAttribute('style')).not.toBe(before);
+  expect(await page.locator('.am-rf-node.is-selected').count()).toBe(0);
+
+  before = await viewport.getAttribute('style');
   await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
   await page.mouse.wheel(0, 200);
   await expect.poll(() => viewport.getAttribute('style')).not.toBe(before);
-  expect(await page.locator('.am-rf-node.is-selected').count()).toBe(0);
+
+  // Shift+drag draws React Flow's own rectangle round Student and Learner.
+  await page.mouse.click(pane.x + 10, pane.y + 10);
+  const student = (await nodeNamed(page, 'Student').boundingBox())!;
+  const learner = (await nodeNamed(page, 'Learner').boundingBox())!;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(student.x - 10, student.y - 10);
+  await page.mouse.down();
+  await page.mouse.move(learner.x + learner.width + 10, learner.y + learner.height + 10, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.am-rf-node.is-selected')).toHaveCount(2);
 });
 
 test('selecting an element fades what is not connected to it; H turns it off', async ({ page }) => {

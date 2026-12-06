@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -1046,6 +1046,39 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   };
 
   /**
+   * Right-click and drag on empty canvas draws a selection rectangle (a left drag pans): elements
+   * wholly inside are selected; with ⌘/Ctrl they are added to the selection. Client coordinates.
+   */
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const onFlowPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 2 || !(e.target instanceof Element) || !e.target.classList.contains('react-flow__pane')) return;
+    const start = { x: e.clientX, y: e.clientY };
+    const add = e.metaKey || e.ctrlKey;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      moved = true;
+      setMarquee({ x0: start.x, y0: start.y, x1: ev.clientX, y1: ev.clientY });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setMarquee(null);
+      if (!moved) return;
+      const a = rf.screenToFlowPosition(start);
+      const b = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+      const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
+      const [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
+      const ids = view.nodes
+        .filter((n) => (!filterResult || filterResult.visibleNodeIds.has(n.id)) && n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2)
+        .map((n) => n.conceptId);
+      select([...new Set(add ? [...selection, ...ids] : ids)], 'modeler');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  /**
    * Reroute one connection of each pair whose lines run on top of each other or meet in a T; nothing
    * else moves. Pairs that cannot be pulled apart stay selected, so they stand out.
    */
@@ -1394,9 +1427,20 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               e.dataTransfer.dropEffect = 'copy';
             }}
             onDrop={onDrop}
+            onPointerDown={onFlowPointerDown}
             aria-label="Diagram canvas. Keys: Delete removes from view, Shift+Delete deletes from model, J/K select next/previous, arrows move, Enter connects, Shift+F10 opens the element’s actions, F fits, G toggles snap, L arranges, P toggles the palette, I toggles the inspector."
           >
             <MarkerDefs prefix={markerPrefix} theme={theme} />
+            {marquee && wrapper.current && (() => {
+              const r = wrapper.current.getBoundingClientRect();
+              return (
+                <div
+                  className="am-marquee"
+                  aria-hidden="true"
+                  style={{ left: Math.min(marquee.x0, marquee.x1) - r.left, top: Math.min(marquee.y0, marquee.y1) - r.top, width: Math.abs(marquee.x1 - marquee.x0), height: Math.abs(marquee.y1 - marquee.y0) }}
+                />
+              );
+            })()}
             <ReactFlow<ArchimateNode, ArchimateEdge>
               nodes={nodes}
               edges={edges}
@@ -1419,12 +1463,12 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               snapToGrid={snapOn}
               snapGrid={[16, 16]}
               deleteKeyCode={null}
-              // As in Archi: dragging on empty canvas draws a selection rectangle. The view pans by
-              // scrolling (two fingers on a trackpad), Space+drag or the middle button; ⌘/Ctrl+scroll
-              // or a pinch zooms.
-              selectionOnDrag
-              panOnDrag={[1]}
+              // Dragging empty canvas pans (left or middle button), as do scrolling and two fingers on
+              // a trackpad; ⌘/Ctrl+scroll or a pinch zooms. A selection rectangle is drawn with the
+              // right button (onFlowPointerDown, so the browser's menu is kept off the pane) or Shift+drag.
+              panOnDrag={[0, 1]}
               panOnScroll
+              onPaneContextMenu={(e) => e.preventDefault()}
               selectionKeyCode="Shift"
               multiSelectionKeyCode={['Meta', 'Control']}
               zoomOnDoubleClick={false}
@@ -1587,8 +1631,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                 ['Element actions', 'Right-click an element (or select it and press Shift+F10) for Add, Connect and Explain.'],
                 ['Connect', 'Drag from a blue handle on an element to another element, or to empty canvas to add a related one.'],
                 ['Move', 'Drag an element: it snaps into line with the edges and centres of other elements, and a guide shows the line (hold ⌥/Alt to place it freely). Connection segments that ran straight into it stay straight.'],
-                ['Select several', 'Drag on empty canvas to draw a selection rectangle, or ⌘/Ctrl+click elements to add or remove them. A dashed frame surrounds them, with Align and Distribute above it; drag the frame or any selected element to move them together.'],
-                ['Pan and zoom', 'Scroll, or swipe with two fingers, to pan; Space+drag or the middle mouse button also pans. ⌘/Ctrl+scroll or a pinch zooms.'],
+                ['Select several', 'Right-click and drag on empty canvas (or Shift+drag) to draw a selection rectangle, or ⌘/Ctrl+click elements to add or remove them. A dashed frame surrounds them, with Align and Distribute above it; drag the frame or any selected element to move them together.'],
+                ['Pan and zoom', 'Drag empty canvas, scroll, or swipe with two fingers to pan; the middle mouse button also pans. ⌘/Ctrl+scroll or a pinch zooms.'],
                 ['Nest', 'Drag a construct onto another to place it inside. This records the structural relationship the pair allows — composition, aggregation, assignment or realization.'],
                 ['Un-nest', 'Drag a nested construct out. The relationship stays and is drawn as a connection line.'],
                 ['Label a connection', 'Double-click the connection and type; Enter saves, Esc cancels.'],
