@@ -25,6 +25,7 @@ import {
   Grip,
   LayoutTemplate,
   ChevronDown,
+  Focus,
   Funnel,
   Maximize,
   Plus,
@@ -74,6 +75,7 @@ import { InspectorRail, PaletteRail } from './Rails.tsx';
 import { ALIGN_SNAP_PX, alignBox, type Box, type Guide } from './alignSnap.ts';
 import { alignItems, boundsOfBoxes, distributeItems, type AlignMode, type DistributeAxis } from './arrangeSelection.ts';
 import { SelectionFrame } from './SelectionFrame.tsx';
+import { selectionFocus } from './selectionFocus.ts';
 import type { LayoutOptions } from '@hexarch/archimate-core';
 import { useActiveView, useProject, useStudio } from '../state/store.ts';
 import { exportViewPng, exportViewSvg, isTextInput, useNotationTheme } from '../lib/util.ts';
@@ -155,6 +157,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   const clipboard = useRef<string[]>([]);
   const [paletteOpen, setPaletteOpen] = usePersistentToggle('hexarch.modeler.palette', true);
   const [inspectorOpen, setInspectorOpen] = usePersistentToggle('hexarch.modeler.inspector', true);
+  const [focusOn, setFocusOn] = usePersistentToggle('hexarch.modeler.focus', true);
   const [tab, setTabState] = useState<InspectorTab>('properties');
   const [inspectorWidth, setInspectorWidth] = useInspectorWidth();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -435,6 +438,11 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   // parent, so we convert at the projection boundary. Parents must also precede their children in
   // the node array, and a node that holds children is drawn as a container.
   const nodeById = useMemo(() => new Map(view.nodes.map((n) => [n.id, n])), [view.nodes]);
+  // While something is selected, what is not connected to it fades (canvas only).
+  const focus = useMemo(
+    () => (focusOn ? selectionFocus(view, selectedSet, (id) => project.elements[nodeById.get(id)?.conceptId ?? '']?.type === JUNCTION_TYPE) : null),
+    [focusOn, view, selectedSet, project.elements, nodeById],
+  );
   const containerIds = useMemo(() => {
     const s = new Set<string>();
     for (const n of view.nodes) if (n.parentId) s.add(n.parentId);
@@ -474,11 +482,12 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const single = selected && selection.length === 1;
       const padOpen = single && padFor === n.id;
       const hidden = filterResult ? !filterResult.visibleNodeIds.has(n.id) : false;
+      const faded = focus ? !focus.nodeIds.has(n.id) : false;
       const occurrences = occurrenceCounts.get(n.conceptId) ?? 1;
       const isContainer = containerIds.has(n.id);
       const parent = n.parentId ? nodeById.get(n.parentId) : undefined;
       const parentAbs = parent ? absPos(parent) : undefined;
-      return reuse(prev, next, n.id, [n, e, override, selected, single, padOpen, hidden, occurrences, isContainer, parentAbs?.x, parentAbs?.y, onPad, onResized, onRename], () => {
+      return reuse(prev, next, n.id, [n, e, override, selected, single, padOpen, hidden, faded, occurrences, isContainer, parentAbs?.x, parentAbs?.y, onPad, onResized, onRename], () => {
         const o = override ?? {};
         const width = o.w ?? n.w;
         const height = o.h ?? n.h;
@@ -504,7 +513,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           // Groupings sit below connections; containers stay below their own children, which are
           // drawn after them (orderedNodes) so they layer on top. Both handled in modeler.css.
           zIndex: grouping ? -1 : 0,
-          className: [grouping ? 'am-grouping' : '', isContainer ? 'am-container' : ''].filter(Boolean).join(' ') || undefined,
+          className: [grouping ? 'am-grouping' : '', isContainer ? 'am-container' : '', faded ? 'am-faded' : ''].filter(Boolean).join(' ') || undefined,
           data: {
             conceptId: n.conceptId,
             typeId: e?.type ?? 'missing',
@@ -526,7 +535,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     });
     nodeCache.current = next;
     return out;
-  }, [orderedNodes, nodeById, containerIds, project.elements, overrides, selectedSet, occurrenceCounts, selection.length, padFor, onPad, onResized, onRename, filterResult]);
+  }, [orderedNodes, nodeById, containerIds, project.elements, overrides, selectedSet, occurrenceCounts, selection.length, padFor, onPad, onResized, onRename, filterResult, focus]);
 
   const edgeCache = useRef(new Map<string, Cached<ArchimateEdge>>());
   const edges: ArchimateEdge[] = useMemo(() => {
@@ -538,8 +547,9 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const selected = selectedSet.has(r.id);
       const selectedBend = selected && bendSel?.connId === c.id ? bendSel.index : null;
       const hidden = filterResult ? !filterResult.visibleConnectionIds.has(c.id) : false;
+      const faded = focus ? !focus.connectionIds.has(c.id) : false;
       return [
-        reuse(prev, next, c.id, [c, r, nodeById.get(c.sourceNodeId), nodeById.get(c.targetNodeId), selected, selectedBend, hidden, markerPrefix, onBendpoints, onBendSelect], () => ({
+        reuse(prev, next, c.id, [c, r, nodeById.get(c.sourceNodeId), nodeById.get(c.targetNodeId), selected, selectedBend, hidden, faded, markerPrefix, onBendpoints, onBendSelect], () => ({
           id: c.id,
           type: 'archimate' as const,
           source: c.sourceNodeId,
@@ -547,8 +557,10 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           selected,
           hidden,
           // Connections are drawn above elements, as in Archi, so a line never hides behind a box. The
-          // selected one goes above the other lines, so their hit areas never cover its bendpoints.
-          zIndex: selected ? 2 : 1,
+          // selected one goes above the other lines, so their hit areas never cover its bendpoints, and
+          // the selection's connections go above the faded rest.
+          zIndex: selected ? 3 : focus && !faded ? 2 : 1,
+          className: faded ? 'am-faded' : undefined,
           data: {
             relationshipId: r.id,
             typeId: r.type,
@@ -571,7 +583,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     });
     edgeCache.current = next;
     return out;
-  }, [view.connections, nodeById, project.relationships, selectedSet, bendSel, markerPrefix, onBendpoints, onBendSelect, filterResult]);
+  }, [view.connections, nodeById, project.relationships, selectedSet, bendSel, markerPrefix, onBendpoints, onBendSelect, filterResult, focus]);
 
   /**
    * Nodes and edges are controlled: `selected` comes from the store. React Flow reports
@@ -1098,6 +1110,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       rf.fitView({ padding: 0.15, maxZoom: 1 });
     } else if (!mod && k.toLowerCase() === 'g') {
       setSnapOn((s) => !s);
+    } else if (!mod && k.toLowerCase() === 'h') {
+      setFocusOn((f) => !f);
     } else if (!mod && k.toLowerCase() === 'b' && view.bands?.length) {
       setBandsOn((b) => !b);
     } else if (!mod && k.toLowerCase() === 'd') {
@@ -1203,6 +1217,16 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           style={grid === 'off' ? { opacity: 0.5 } : undefined}
         >
           <Grip size={16} />
+        </button>
+        <button
+          type="button"
+          className="btn btn--icon btn--sm"
+          aria-pressed={focusOn}
+          onClick={() => setFocusOn((f) => !f)}
+          aria-label="Highlight the selection's connections"
+          title="Highlight the selection's connections: the rest of the view fades while something is selected (H)"
+        >
+          <Focus size={16} />
         </button>
         {view.bands && view.bands.length > 0 && (
           <button type="button" className="btn btn--icon btn--sm" aria-pressed={bandsOn} onClick={() => setBandsOn((b) => !b)} aria-label={bandsOn ? 'Hide domain bands' : 'Show domain bands'} title={`${bandsOn ? 'Hide' : 'Show'} domain bands (B)`}>

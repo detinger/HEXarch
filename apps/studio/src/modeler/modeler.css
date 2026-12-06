@@ -209,6 +209,13 @@
 .am-selection-tools { display: flex; align-items: center; gap: 1px; padding: 3px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
 /* React Flow's own selection box after a marquee would cover the elements; the frame above replaces it. */
 .modeler__flow .react-flow__nodesselection { display: none; }
+/* Selection focus: while something is selected, what is not connected to it fades (canvas only;
+   exports draw the model as it is). The faded elements stay clickable. */
+.modeler__flow .react-flow__node, .modeler__flow .react-flow__edge { transition: opacity 120ms ease; }
+.modeler__flow .react-flow__node.am-faded, .modeler__flow .react-flow__edge.am-faded { opacity: 0.4; }
+@media (prefers-reduced-motion: reduce) {
+  .modeler__flow .react-flow__node, .modeler__flow .react-flow__edge { transition: none; }
+}
 .am-align-guides { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1001; }
 .am-align-guides line { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .am-bend-guide { stroke: var(--canvas-selection); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
