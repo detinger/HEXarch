@@ -44,6 +44,7 @@ The edition rules package supplies an ordered source × relationship × target l
 | Interaction | Feedback and action |
 | --- | --- |
 | Right-click an element (or Shift+F10) | Offer “Add”, “Connect” (either direction) and “Explain” in a compact icon pad, with valid types and useful next steps; plain selection shows no pad |
+| Drag on empty canvas, or ⌘/Ctrl+click | Select several elements; a dashed frame offers Align (edges, centres) and Distribute (three or more) and moves them together, as one undo step |
 | Drag or initiate connection by keyboard | Mark compatible endpoints and spell out direction; explain excluded targets on demand |
 | Drop on an existing endpoint | Show only valid types and options for that exact endpoint pair; revalidate before commit |
 | Drop on empty space | Offer valid construct–relationship combinations; preview and commit atomically |

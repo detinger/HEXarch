@@ -94,11 +94,10 @@ test('large model (profile L) imports and stays responsive in the Modeler', asyn
   await expect.poll(async () => (await dragged.boundingBox())!.x).toBeGreaterThan(before.x + 40);
 
   const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+  // Scrolling pans (dragging on empty canvas draws a selection rectangle instead).
   await within('pan the canvas (40 steps)', 15_000, async () => {
-    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height - 20);
-    await page.mouse.down();
-    await page.mouse.move(pane.x + pane.width / 2 + 160, pane.y + pane.height - 100, { steps: 40 });
-    await page.mouse.up();
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    for (let i = 0; i < 40; i += 1) await page.mouse.wheel(-4, 3);
   });
 
   // Palette search and the Model tab, which lists every element of the model.
