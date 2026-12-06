@@ -51,6 +51,7 @@ import {
   fitContainersToChildren,
   getView,
   moveNodes,
+  moveNodesKeepingRoutes,
   removeFromView,
   reverseRelationship,
   setBendpoints,
@@ -70,6 +71,7 @@ import { LAYOUT_CONVENTIONS, ROUTE_MAX_NODES, applyViewFilter, blockedViewConnec
 import { FilterBar } from './FilterBar.tsx';
 import { PaneResizer, useInspectorWidth } from './PaneResizer.tsx';
 import { InspectorRail, PaletteRail } from './Rails.tsx';
+import { ALIGN_SNAP_PX, alignBox, type Box, type Guide } from './alignSnap.ts';
 import type { LayoutOptions } from '@hexarch/archimate-core';
 import { useActiveView, useProject, useStudio } from '../state/store.ts';
 import { exportViewPng, exportViewSvg, isTextInput, useNotationTheme } from '../lib/util.ts';
@@ -128,6 +130,9 @@ export function ModelerPage() {
   );
 }
 
+/** The stored box of a view node (absolute), for connections that keep their straight segments while it moves. */
+const boxFields = (n?: { x: number; y: number; w: number; h: number }) => (n ? { x: n.x, y: n.y, w: n.w, h: n.h } : undefined);
+
 const nameOf = (p: Project, id: string) => p.elements[id]?.name || typeLabel(p.edition, p.elements[id]?.type ?? '');
 
 function Modeler({ project, view }: { project: Project; view: View }) {
@@ -166,6 +171,13 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   const [connectDialog, setConnectDialog] = useState<{ anchorId: string; direction: 'from' | 'to' } | null>(null);
   /** Occurrence whose context pad is open. The pad opens only on right-click (or Shift+F10), never on selection. */
   const [padFor, setPadFor] = useState<string | null>(null);
+  /** Smart guides drawn while an element is dragged into line with others. */
+  const [alignGuides, setAlignGuides] = useState<Guide[]>([]);
+  const overridesRef = useRef(overrides);
+  overridesRef.current = overrides;
+  /** The element under the pointer in the current drag, and whether ⌥/Alt asks for free placement. */
+  const dragPrimary = useRef<string | null>(null);
+  const dragFree = useRef(false);
   /** Selected bendpoint of the selected connection; Delete removes it instead of the connection. */
   const [bendSel, setBendSel] = useState<{ connId: string; index: number } | null>(null);
   const guidance = project.workspace.guidanceMode;
@@ -334,7 +346,14 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     [rf, view.nodes],
   );
 
-  const closePad = useCallback(() => setPadFor(null), []);
+  const onNodeDragStart = useCallback((e: MouseEvent | TouchEvent, node: ArchimateNode) => {
+    setPadFor(null);
+    dragPrimary.current = node.id;
+    dragFree.current = e.altKey;
+  }, []);
+  const onNodeDrag = useCallback((e: MouseEvent | TouchEvent) => {
+    dragFree.current = e.altKey;
+  }, []);
   /** Right-click selects the element alone and opens its pad instead of the browser menu. */
   const onNodeContextMenu = useCallback(
     (e: ReactMouseEvent, node: ArchimateNode) => {
@@ -509,7 +528,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const selectedBend = selected && bendSel?.connId === c.id ? bendSel.index : null;
       const hidden = filterResult ? !filterResult.visibleConnectionIds.has(c.id) : false;
       return [
-        reuse(prev, next, c.id, [c, r, selected, selectedBend, hidden, markerPrefix, onBendpoints, onBendSelect], () => ({
+        reuse(prev, next, c.id, [c, r, nodeById.get(c.sourceNodeId), nodeById.get(c.targetNodeId), selected, selectedBend, hidden, markerPrefix, onBendpoints, onBendSelect], () => ({
           id: c.id,
           type: 'archimate' as const,
           source: c.sourceNodeId,
@@ -529,6 +548,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             sourceMultiplicity: r.sourceMultiplicity,
             targetMultiplicity: r.targetMultiplicity,
             bendpoints: c.bendpoints,
+            sourceBox: boxFields(nodeById.get(c.sourceNodeId)),
+            targetBox: boxFields(nodeById.get(c.targetNodeId)),
             markerPrefix,
             selectedBend,
             onBendpoints,
@@ -539,7 +560,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     });
     edgeCache.current = next;
     return out;
-  }, [view.connections, project.relationships, selectedSet, bendSel, markerPrefix, onBendpoints, onBendSelect, filterResult]);
+  }, [view.connections, nodeById, project.relationships, selectedSet, bendSel, markerPrefix, onBendpoints, onBendSelect, filterResult]);
 
   /**
    * Nodes and edges are controlled: `selected` comes from the store. React Flow reports
@@ -572,6 +593,42 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     const posChanges = changes.filter((c): c is NodeChange<ArchimateNode> & { type: 'position'; id: string; position: Pt } => c.type === 'position' && !!c.position);
     const dimChanges = changes.filter((c): c is NodeChange<ArchimateNode> & { type: 'dimensions'; id: string; dimensions: { width: number; height: number } } => c.type === 'dimensions' && !!c.resizing && !!c.dimensions);
     if (!posChanges.length && !dimChanges.length) return;
+    // Smart guides: snap the dragged element's edges or centre onto other elements' (⌥/Alt: free).
+    // The same offset moves every element of the drag, so a group keeps its shape.
+    const dragging = posChanges.filter((c) => c.dragging);
+    if (dragging.length) {
+      const ov = overridesRef.current;
+      const abs = (id: string): Box | null => {
+        const n = nodeById.get(id);
+        if (!n) return null;
+        const o = ov[id] ?? {};
+        return { x: o.x ?? n.x, y: o.y ?? n.y, w: o.w ?? n.w, h: o.h ?? n.h };
+      };
+      const primary = dragging.find((c) => c.id === dragPrimary.current) ?? dragging[0];
+      const pn = nodeById.get(primary.id);
+      const pb = abs(primary.id);
+      let snap: ReturnType<typeof alignBox> = { dx: 0, dy: 0, guides: [] };
+      if (pn && pb && !dragFree.current) {
+        const parent = pn.parentId ? abs(pn.parentId) : null;
+        const moving = { ...pb, x: primary.position.x + (parent?.x ?? 0), y: primary.position.y + (parent?.y ?? 0) };
+        const skip = new Set<string>();
+        for (const c of dragging) {
+          skip.add(c.id);
+          for (const d of descendantNodeIds(view, c.id)) skip.add(d);
+        }
+        const others = view.nodes
+          .filter((n) => !skip.has(n.id) && !(filterResult && !filterResult.visibleNodeIds.has(n.id)))
+          .map((n) => abs(n.id)!)
+          .filter(Boolean);
+        snap = alignBox(moving, others, ALIGN_SNAP_PX / (rf.getZoom() || 1));
+      }
+      if (snap.dx || snap.dy) {
+        posChanges.forEach((c, i) => {
+          if (c.dragging) posChanges[i] = { ...c, position: { x: c.position.x + snap.dx, y: c.position.y + snap.dy } };
+        });
+      }
+      setAlignGuides(snap.guides);
+    }
     setOverrides((o) => {
       const merged = { ...o };
       // Overrides are stored absolute, like the model. React Flow reports a child's new position
@@ -598,10 +655,12 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       for (const c of dimChanges) merged[c.id] = { ...merged[c.id], w: c.dimensions.width, h: c.dimensions.height };
       return merged;
     });
-  }, [applySelectChanges, nodeById, view]);
+  }, [applySelectChanges, nodeById, view, filterResult, rf]);
 
   const onNodeDragStop = useCallback(
     (_: unknown, grabbed: ArchimateNode | undefined, dragged: ArchimateNode[]) => {
+      setAlignGuides([]);
+      dragPrimary.current = null;
       // Absolute positions for every dragged node and the nested subtree it carries along.
       const ids = new Set<string>();
       for (const n of dragged) {
@@ -666,7 +725,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const verb = nests ? (nests > 1 ? `Nest ${nests} elements` : 'Nest element') : unnests ? (unnests > 1 ? `Un-nest ${unnests} elements` : 'Un-nest element') : ids.size > 1 ? `Move ${ids.size} elements` : 'Move element';
       let drewLine = false;
       const ok = commit(verb, (p) => {
-        let q = moveNodes(p, view.id, positions);
+        let q = moveNodesKeepingRoutes(p, view.id, positions);
         const seeds = new Set<string>(ids);
         for (const plan of plans) {
           const child = plan.child;
@@ -980,7 +1039,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const d = e.shiftKey ? 16 : 1;
       const dx = k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0;
       const dy = k === 'ArrowUp' ? -d : k === 'ArrowDown' ? d : 0;
-      commit('Nudge', (p) => moveNodes(p, view.id, Object.fromEntries(selectedNodes.map((n) => [n.id, { x: n.x + dx, y: n.y + dy }]))));
+      commit('Nudge', (p) => moveNodesKeepingRoutes(p, view.id, Object.fromEntries(selectedNodes.map((n) => [n.id, { x: n.x + dx, y: n.y + dy }]))));
     } else if (k === 'Enter' && selection.length === 1 && project.elements[selection[0]] && !(e.target as HTMLElement).closest('.am-context-pad')) {
       e.preventDefault();
       setConnectDialog({ anchorId: selection[0], direction: 'from' });
@@ -1188,7 +1247,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
-              onNodeDragStart={closePad}
+              onNodeDragStart={onNodeDragStart}
+              onNodeDrag={onNodeDrag}
               onNodeDragStop={onNodeDragStop}
               onNodeContextMenu={onNodeContextMenu}
               onConnectStart={onConnectStart}
@@ -1216,6 +1276,15 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                 <ViewportPortal>
                   <svg className="am-bands-underlay" style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none', zIndex: -2 }}>
                     <BandUnderlay bands={view.bands} />
+                  </svg>
+                </ViewportPortal>
+              )}
+              {alignGuides.length > 0 && (
+                <ViewportPortal>
+                  <svg className="am-align-guides" aria-hidden="true">
+                    {alignGuides.map((g, i) => (
+                      <line key={i} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} />
+                    ))}
                   </svg>
                 </ViewportPortal>
               )}
@@ -1342,6 +1411,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               [
                 ['Element actions', 'Right-click an element (or select it and press Shift+F10) for Add, Connect and Explain.'],
                 ['Connect', 'Drag from a blue handle on an element to another element, or to empty canvas to add a related one.'],
+                ['Move', 'Drag an element: it snaps into line with the edges and centres of other elements, and a guide shows the line (hold ⌥/Alt to place it freely). Connection segments that ran straight into it stay straight.'],
                 ['Nest', 'Drag a construct onto another to place it inside. This records the structural relationship the pair allows — composition, aggregation, assignment or realization.'],
                 ['Un-nest', 'Drag a nested construct out. The relationship stays and is drawn as a connection line.'],
                 ['Label a connection', 'Double-click the connection and type; Enter saves, Esc cancels.'],

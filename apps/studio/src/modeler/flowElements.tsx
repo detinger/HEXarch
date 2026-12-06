@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Handle, NodeResizer, NodeToolbar, Position, useInternalNode, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { CircleHelp, Link, Plus } from 'lucide-react';
-import { JUNCTION_TYPE, typeLabel, type DomainId, type RelationshipType } from '@hexarch/archimate-core';
+import { JUNCTION_TYPE, followBendpoints, typeLabel, type DomainId, type RelationshipType } from '@hexarch/archimate-core';
 import { allowedRelationships } from '@hexarch/archimate-rules';
 import { ElementSymbol, elementSilhouette, relationshipPrimitive, routeConnection, toReact, type Pt } from '@hexarch/archimate-renderer';
 import { useStudio } from '../state/store.ts';
@@ -38,6 +38,9 @@ export type ArchimateEdgeData = {
   sourceMultiplicity?: string;
   targetMultiplicity?: string;
   bendpoints: Pt[];
+  /** Stored boxes of the end elements: while one is dragged, straight segments into it follow it live. */
+  sourceBox?: { x: number; y: number; w: number; h: number };
+  targetBox?: { x: number; y: number; w: number; h: number };
   markerPrefix: string;
   /** Index of this connection's selected bendpoint, if any: Delete removes it. */
   selectedBend: number | null;
@@ -185,7 +188,14 @@ export const ArchimateEdgeView = memo(function ArchimateEdgeView({ id, source, t
   const sb = nodeBox(s);
   const tb = nodeBox(t);
   if (!sb || !tb || !data) return null;
-  const bends = live ?? data.bendpoints;
+  // While an end element is being moved (same size, new place), segments that ran straight into it
+  // follow it, exactly as the committed move will store them (followBendpoints).
+  const centre = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const endMove = (stored: typeof sb | undefined, now: typeof sb) => {
+    const from = centre(stored ?? now);
+    return { from, to: stored && stored.w === now.w && stored.h === now.h ? centre(now) : from };
+  };
+  const bends = live ?? followBendpoints(data.bendpoints, endMove(data.sourceBox, sb), endMove(data.targetBox, tb));
   const points = routeConnection(sb, tb, bends, {
     source: s?.type === 'archimate' && (s.data as ArchimateNodeData).typeId === JUNCTION_TYPE ? 'circle' : 'rect',
     target: t?.type === 'archimate' && (t.data as ArchimateNodeData).typeId === JUNCTION_TYPE ? 'circle' : 'rect',

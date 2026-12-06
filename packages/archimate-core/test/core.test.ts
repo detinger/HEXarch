@@ -18,6 +18,8 @@ import {
   fitContainersToChildren,
   initHistory,
   parseProject,
+  followBendpoints,
+  moveNodesKeepingRoutes,
   redo,
   removeFromView,
   setNodeParent,
@@ -160,5 +162,37 @@ describe('transactional history', () => {
     const { p } = sample();
     const reordered = JSON.parse(JSON.stringify({ views: p.views, relationships: p.relationships, elements: p.elements, edition: p.edition }));
     expect(await snapshotHash(p)).toBe(await snapshotHash(reordered));
+  });
+});
+
+describe('routes follow moved elements', () => {
+  const src = { x: 60, y: 27.5 };
+  const tgt = { x: 300, y: 200 };
+  const L = [{ x: 300, y: 27.5 }]; // horizontal out of the source, vertical into the target
+
+  it('keeps an L-shaped route square when either end moves', () => {
+    expect(followBendpoints(L, { from: src, to: { x: 60, y: 47.5 } }, { from: tgt, to: tgt })).toEqual([{ x: 300, y: 47.5 }]);
+    expect(followBendpoints(L, { from: src, to: src }, { from: tgt, to: { x: 340, y: 200 } })).toEqual([{ x: 340, y: 27.5 }]);
+  });
+
+  it('moves the whole route when both ends move together, and leaves unaligned bendpoints alone', () => {
+    const d = { from: src, to: { x: 70, y: 37.5 } };
+    expect(followBendpoints(L, d, { from: tgt, to: { x: 310, y: 210 } })).toEqual([{ x: 310, y: 37.5 }]);
+    const free = [{ x: 150, y: 100 }];
+    expect(followBendpoints(free, d, { from: tgt, to: tgt })).toEqual(free);
+  });
+
+  it('applies to a view through moveNodesKeepingRoutes', () => {
+    let p = createProject({ name: 'Routes', id: 'prj-r', now: '2026-12-06T00:00:00.000Z' });
+    const viewId = p.views[0].id;
+    p = addElement(p, { id: 'a', type: 'business-actor', name: 'A' }).project;
+    p = addElement(p, { id: 'b', type: 'process', name: 'B', domainContext: 'business' }).project;
+    p = addRelationship(p, { id: 'r1', type: 'assignment', source: 'a', target: 'b' }).project;
+    p = addNodeToView(p, viewId, { id: 'na', conceptId: 'a', x: 0, y: 0, w: 120, h: 55 }).project;
+    p = addNodeToView(p, viewId, { id: 'nb', conceptId: 'b', x: 240, y: 200, w: 120, h: 55 }).project;
+    p = addConnectionToView(p, viewId, { id: 'c1', relationshipId: 'r1', sourceNodeId: 'na', targetNodeId: 'nb', bendpoints: [{ x: 300, y: 27.5 }] }).project;
+    const moved = moveNodesKeepingRoutes(p, viewId, { na: { x: 0, y: 40 } });
+    expect(moved.views[0].connections[0].bendpoints).toEqual([{ x: 300, y: 67.5 }]);
+    expect(moved.views[0].nodes.find((n) => n.id === 'na')).toMatchObject({ x: 0, y: 40 });
   });
 });
