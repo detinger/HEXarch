@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Handle, NodeResizer, NodeToolbar, Position, useInternalNode, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, NodeToolbar, Position, useInternalNode, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { CircleHelp, Link, Plus } from 'lucide-react';
 import { JUNCTION_TYPE, typeLabel, type DomainId, type RelationshipType } from '@hexarch/archimate-core';
 import { allowedRelationships } from '@hexarch/archimate-rules';
 import { ElementSymbol, elementSilhouette, relationshipPrimitive, routeConnection, toReact, type Pt } from '@hexarch/archimate-renderer';
 import { useStudio } from '../state/store.ts';
 import { useNotationTheme } from '../lib/util.ts';
+import { BEND_SNAP_PX, snapBendpoint } from './bendSnap.ts';
 
 export type ArchimateNodeData = {
   conceptId: string;
@@ -38,7 +39,10 @@ export type ArchimateEdgeData = {
   targetMultiplicity?: string;
   bendpoints: Pt[];
   markerPrefix: string;
+  /** Index of this connection's selected bendpoint, if any: Delete removes it. */
+  selectedBend: number | null;
   onBendpoints?: (connectionId: string, points: Pt[]) => void;
+  onBendSelect?: (connectionId: string, index: number) => void;
 };
 export type ArchimateEdge = Edge<ArchimateEdgeData, 'archimate'>;
 
@@ -172,9 +176,12 @@ export const ArchimateEdgeView = memo(function ArchimateEdgeView({ id, source, t
   const theme = useNotationTheme();
   const s = useInternalNode(source);
   const t = useInternalNode(target);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getZoom } = useReactFlow();
   const [live, setLive] = useState<Pt[] | null>(null);
+  /** Alignment guides shown while a dragged bendpoint is snapped. */
+  const [guides, setGuides] = useState<[Pt, Pt][]>([]);
   const dragIndex = useRef<number | null>(null);
+  const moved = useRef(false);
   const sb = nodeBox(s);
   const tb = nodeBox(t);
   if (!sb || !tb || !data) return null;
@@ -197,53 +204,100 @@ export const ArchimateEdgeView = memo(function ArchimateEdgeView({ id, source, t
     targetMultiplicity: data.targetMultiplicity,
   });
 
-  const onDown = (i: number) => (e: ReactPointerEvent<SVGCircleElement>) => {
+  // Pressing a bendpoint selects it (Delete then removes it) and starts a drag; only a real move commits.
+  const onDown = (i: number) => (e: ReactPointerEvent<SVGGElement>) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     dragIndex.current = i;
+    moved.current = false;
+    data.onBendSelect?.(id, i);
     setLive([...data.bendpoints]);
   };
-  const onMove = (e: ReactPointerEvent<SVGCircleElement>) => {
+  const onMove = (e: ReactPointerEvent<SVGGElement>) => {
     if (dragIndex.current === null || !live) return;
+    const i = dragIndex.current;
     const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    // Snap into line with the neighbouring points (the element centre at either end), so the segment
+    // runs exactly horizontal or vertical and leaves the element at the middle of its side.
+    // ⌥/Alt places the bendpoint freely.
+    const centre = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+    const neighbours = [i === 0 ? centre(sb) : live[i - 1], i === live.length - 1 ? centre(tb) : live[i + 1]];
+    const snapped = e.altKey ? null : snapBendpoint(p, neighbours, BEND_SNAP_PX / (getZoom() || 1));
     const next = [...live];
-    next[dragIndex.current] = { x: Math.round(p.x), y: Math.round(p.y) };
+    next[i] = snapped?.point ?? { x: Math.round(p.x), y: Math.round(p.y) };
+    moved.current = true;
     setLive(next);
+    setGuides(snapped?.guides ?? []);
   };
   const onUp = () => {
-    if (dragIndex.current !== null && live) data.onBendpoints?.(id, live);
+    if (dragIndex.current !== null && live && moved.current) data.onBendpoints?.(id, live);
     dragIndex.current = null;
     setLive(null);
+    setGuides([]);
   };
 
   return (
     <g className={`am-rf-edge${selected ? ' is-selected' : ''}`} data-relationship={data.relationshipId}>
-      <title>Double-click to label · ⌥/Alt+double-click to add a bendpoint</title>
+      <title>Double-click to label · right-click to add or remove bendpoints</title>
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} className="react-flow__edge-interaction" />
       {selected && <path d={d} fill="none" stroke="var(--canvas-selection)" strokeOpacity={0.3} strokeWidth={6} />}
       {toReact(prim)}
-      {selected &&
-        bends.map((p, i) => (
-          <circle
-            key={i}
-            cx={p.x}
-            cy={p.y}
-            r={5}
-            className="am-bendpoint nodrag nopan"
-            onPointerDown={onDown(i)}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              data.onBendpoints?.(id, data.bendpoints.filter((_, j) => j !== i));
-            }}
-          >
-            <title>Drag to move; double-click to remove the bendpoint</title>
-          </circle>
-        ))}
+      {guides.map(([a, b], i) => (
+        <line key={`g${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="am-bend-guide" />
+      ))}
+      {selected && (
+        <BendHandles
+          bends={bends}
+          selectedIndex={data.selectedBend}
+          onDown={onDown}
+          onMove={onMove}
+          onUp={onUp}
+          onRemove={(i) => data.onBendpoints?.(id, data.bendpoints.filter((_, j) => j !== i))}
+        />
+      )}
     </g>
   );
 });
+
+/**
+ * Bendpoint handles of the selected connection. They keep one screen size at every zoom (5px dot in a
+ * 20px grab area) and answer over their whole area, so a zoomed-out view still lets them be grabbed.
+ * Only the selected connection mounts this, so zooming re-renders no other edge.
+ */
+function BendHandles(props: {
+  bends: Pt[];
+  selectedIndex: number | null;
+  onDown: (i: number) => (e: ReactPointerEvent<SVGGElement>) => void;
+  onMove: (e: ReactPointerEvent<SVGGElement>) => void;
+  onUp: () => void;
+  onRemove: (i: number) => void;
+}) {
+  const zoom = useStore((s) => s.transform[2]);
+  const k = 1 / (zoom || 1);
+  return (
+    <>
+      {props.bends.map((p, i) => (
+        <g
+          key={i}
+          className={`am-bendpoint-handle nodrag nopan${props.selectedIndex === i ? ' is-selected' : ''}`}
+          data-bend-index={i}
+          onPointerDown={props.onDown(i)}
+          onPointerMove={props.onMove}
+          onPointerUp={props.onUp}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            props.onRemove(i);
+          }}
+        >
+          <title>Drag to move · click, then Delete to remove · right-click for options</title>
+          <circle cx={p.x} cy={p.y} r={10 * k} className="am-bendpoint-hit" />
+          <circle cx={p.x} cy={p.y} r={5 * k} className="am-bendpoint" />
+        </g>
+      ))}
+    </>
+  );
+}
 
 export const nodeTypes = { archimate: ArchimateNodeView };
 export const edgeTypes = { archimate: ArchimateEdgeView };

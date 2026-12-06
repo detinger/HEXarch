@@ -96,7 +96,9 @@ type MenuState =
   | { kind: 'add'; x: number; y: number; anchorOcc: string; at: Pt; direction: 'from' | 'to' }
   | { kind: 'export'; x: number; y: number }
   | { kind: 'gestures'; x: number; y: number }
-  | { kind: 'arrange'; x: number; y: number };
+  | { kind: 'arrange'; x: number; y: number }
+  /** Right-click on a connection; `bendIndex` when the click landed on one of its bendpoints. */
+  | { kind: 'edge'; x: number; y: number; connId: string; bendIndex: number | null };
 
 export function ModelerPage() {
   const project = useProject();
@@ -164,6 +166,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   const [connectDialog, setConnectDialog] = useState<{ anchorId: string; direction: 'from' | 'to' } | null>(null);
   /** Occurrence whose context pad is open. The pad opens only on right-click (or Shift+F10), never on selection. */
   const [padFor, setPadFor] = useState<string | null>(null);
+  /** Selected bendpoint of the selected connection; Delete removes it instead of the connection. */
+  const [bendSel, setBendSel] = useState<{ connId: string; index: number } | null>(null);
   const guidance = project.workspace.guidanceMode;
   const guided = guidance === 'guided';
   const edition = project.edition;
@@ -182,7 +186,14 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     setOverrides({});
     setMenu(null);
     setPadFor(null);
+    setBendSel(null);
   }, [view.id]);
+  // A selected bendpoint belongs to its connection while that connection alone is selected.
+  useEffect(() => {
+    if (!bendSel) return;
+    const c = view.connections.find((x) => x.id === bendSel.connId);
+    if (!c || bendSel.index >= c.bendpoints.length || selection.length !== 1 || selection[0] !== c.relationshipId) setBendSel(null);
+  }, [bendSel, selection, view.connections]);
   // The pad belongs to one selected element: any other selection closes it.
   useEffect(() => {
     if (!padFor) return;
@@ -379,6 +390,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   );
 
   const onBendpoints = useCallback((conId: string, pts: Pt[]) => commit('Edit bendpoints', (p) => setBendpoints(p, view.id, conId, pts)), [commit, view.id]);
+  const onBendSelect = useCallback((connId: string, index: number) => setBendSel({ connId, index }), []);
 
   const onRename = useCallback((conceptId: string, name: string) => commit('Rename element', (p) => updateElement(p, conceptId, { name })), [commit]);
 
@@ -494,17 +506,19 @@ function Modeler({ project, view }: { project: Project; view: View }) {
       const r = project.relationships[c.relationshipId];
       if (!r) return [];
       const selected = selectedSet.has(r.id);
+      const selectedBend = selected && bendSel?.connId === c.id ? bendSel.index : null;
       const hidden = filterResult ? !filterResult.visibleConnectionIds.has(c.id) : false;
       return [
-        reuse(prev, next, c.id, [c, r, selected, hidden, markerPrefix, onBendpoints], () => ({
+        reuse(prev, next, c.id, [c, r, selected, selectedBend, hidden, markerPrefix, onBendpoints, onBendSelect], () => ({
           id: c.id,
           type: 'archimate' as const,
           source: c.sourceNodeId,
           target: c.targetNodeId,
           selected,
           hidden,
-          // Connections are drawn above elements, as in Archi, so a line never hides behind a box.
-          zIndex: 1,
+          // Connections are drawn above elements, as in Archi, so a line never hides behind a box. The
+          // selected one goes above the other lines, so their hit areas never cover its bendpoints.
+          zIndex: selected ? 2 : 1,
           data: {
             relationshipId: r.id,
             typeId: r.type,
@@ -516,14 +530,16 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             targetMultiplicity: r.targetMultiplicity,
             bendpoints: c.bendpoints,
             markerPrefix,
+            selectedBend,
             onBendpoints,
+            onBendSelect,
           },
         })),
       ];
     });
     edgeCache.current = next;
     return out;
-  }, [view.connections, project.relationships, selectedSet, markerPrefix, onBendpoints, filterResult]);
+  }, [view.connections, project.relationships, selectedSet, bendSel, markerPrefix, onBendpoints, onBendSelect, filterResult]);
 
   /**
    * Nodes and edges are controlled: `selected` comes from the store. React Flow reports
@@ -733,19 +749,14 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     [rf, setConnectingFrom, view.nodes, overrides], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const onEdgeDoubleClick = useCallback(
-    (event: ReactMouseEvent, edge: ArchimateEdge) => {
-      const c = view.connections.find((x) => x.id === edge.id);
-      const s = boxOf(edge.source);
-      const t = boxOf(edge.target);
+  /** Inserts a bendpoint at a screen point, in the order that keeps the route shortest, and selects it. */
+  const addBendpointAt = useCallback(
+    (connId: string, client: Pt) => {
+      const c = view.connections.find((x) => x.id === connId);
+      const s = c && boxOf(c.sourceNodeId);
+      const t = c && boxOf(c.targetNodeId);
       if (!c || !s || !t) return;
-      // Plain double-click edits the connection's label; Alt/Option+double-click adds a bendpoint.
-      if (!event.altKey) {
-        const rel = project.relationships[c.relationshipId];
-        if (rel) setEdgeLabelEdit({ relId: rel.id, x: event.clientX, y: event.clientY, value: rel.name });
-        return;
-      }
-      const p = rf.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      const p = rf.screenToFlowPosition(client);
       const pt = { x: Math.round(p.x), y: Math.round(p.y) };
       const center = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
       const len = (pts: Pt[]) => pts.slice(1).reduce((acc, q, i) => acc + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
@@ -756,9 +767,49 @@ function Modeler({ project, view }: { project: Project; view: View }) {
         const l = len([center(s), ...cand, center(t)]);
         if (l < bestLen) [best, bestLen] = [i, l];
       }
-      commit('Add bendpoint', (q) => setBendpoints(q, view.id, c.id, [...c.bendpoints.slice(0, best), pt, ...c.bendpoints.slice(best)]));
+      if (commit('Add bendpoint', (q) => setBendpoints(q, view.id, c.id, [...c.bendpoints.slice(0, best), pt, ...c.bendpoints.slice(best)]))) {
+        select([c.relationshipId], 'modeler');
+        setBendSel({ connId: c.id, index: best });
+      }
     },
-    [boxOf, commit, project.relationships, rf, view.connections, view.id],
+    [boxOf, commit, rf, select, view.connections, view.id],
+  );
+  const removeBendpoint = useCallback(
+    (connId: string, index: number | 'all') => {
+      const c = view.connections.find((x) => x.id === connId);
+      if (!c) return;
+      setBendSel(null);
+      commit(index === 'all' ? 'Remove bendpoints' : 'Remove bendpoint', (q) => setBendpoints(q, view.id, c.id, index === 'all' ? [] : c.bendpoints.filter((_, j) => j !== index)));
+    },
+    [commit, view.connections, view.id],
+  );
+
+  const onEdgeDoubleClick = useCallback(
+    (event: ReactMouseEvent, edge: ArchimateEdge) => {
+      const c = view.connections.find((x) => x.id === edge.id);
+      if (!c) return;
+      // Plain double-click edits the connection's label; Alt/Option+double-click adds a bendpoint.
+      if (!event.altKey) {
+        const rel = project.relationships[c.relationshipId];
+        if (rel) setEdgeLabelEdit({ relId: rel.id, x: event.clientX, y: event.clientY, value: rel.name });
+        return;
+      }
+      addBendpointAt(c.id, { x: event.clientX, y: event.clientY });
+    },
+    [addBendpointAt, project.relationships, view.connections],
+  );
+  /** Right-click on a connection: bendpoint actions and the label, instead of the browser menu. */
+  const onEdgeContextMenu = useCallback(
+    (event: ReactMouseEvent, edge: ArchimateEdge) => {
+      event.preventDefault();
+      const c = view.connections.find((x) => x.id === edge.id);
+      if (!c) return;
+      const bend = (event.target as Element).closest('[data-bend-index]')?.getAttribute('data-bend-index');
+      setPadFor(null);
+      select([c.relationshipId], 'modeler');
+      setMenu({ kind: 'edge', x: event.clientX, y: event.clientY, connId: c.id, bendIndex: bend == null ? null : Number(bend) });
+    },
+    [select, view.connections],
   );
 
   // Blur is the single commit point for the inline label editor. Enter blurs to commit; Escape
@@ -855,7 +906,11 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     if (isTextInput(e.target)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key;
-    if (k === 'Delete' || k === 'Backspace') {
+    if ((k === 'Delete' || k === 'Backspace') && bendSel && !e.shiftKey) {
+      // A selected bendpoint goes first; the connection stays.
+      e.preventDefault();
+      removeBendpoint(bendSel.connId, bendSel.index);
+    } else if (k === 'Delete' || k === 'Backspace') {
       e.preventDefault();
       if (e.shiftKey) {
         const ids = selection.filter((id) => project.elements[id] || project.relationships[id]);
@@ -910,6 +965,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     } else if (k === 'Escape') {
       // First Escape closes an open pad and keeps the selection; the next clears the selection.
       if (padFor) return setPadFor(null);
+      if (bendSel) return setBendSel(null);
       select([], 'modeler');
       setMenu(null);
     } else if ((k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) && selection.length === 1) {
@@ -1138,6 +1194,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
               onConnectStart={onConnectStart}
               onConnectEnd={onConnectEnd}
               onEdgeDoubleClick={onEdgeDoubleClick}
+              onEdgeContextMenu={onEdgeContextMenu}
               connectionMode={ConnectionMode.Strict}
               connectionLineType={ConnectionLineType.Straight}
               elevateNodesOnSelect={false}
@@ -1245,6 +1302,39 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           onClose={() => setMenu(null)}
         />
       )}
+      {menu?.kind === 'edge' &&
+        (() => {
+          const c = view.connections.find((x) => x.id === menu.connId);
+          if (!c) return null;
+          const rel = project.relationships[c.relationshipId];
+          const close = () => setMenu(null);
+          return (
+            <PopoverMenu x={menu.x} y={menu.y} onClose={close} label="Connection" width={240}>
+              {menu.bendIndex === null ? (
+                <button type="button" className="menu__item" onClick={() => (addBendpointAt(c.id, { x: menu.x, y: menu.y }), close())}>
+                  Add bendpoint here
+                </button>
+              ) : (
+                <button type="button" className="menu__item" onClick={() => (removeBendpoint(c.id, menu.bendIndex!), close())}>
+                  Remove this bendpoint
+                </button>
+              )}
+              {c.bendpoints.length > 0 && (
+                <button type="button" className="menu__item" onClick={() => (removeBendpoint(c.id, 'all'), close())}>
+                  Remove all bendpoints
+                </button>
+              )}
+              {rel && (
+                <>
+                  <div className="menu__sep" />
+                  <button type="button" className="menu__item" onClick={() => (setEdgeLabelEdit({ relId: rel.id, x: menu.x, y: menu.y, value: rel.name }), close())}>
+                    Edit label…
+                  </button>
+                </>
+              )}
+            </PopoverMenu>
+          );
+        })()}
       {menu?.kind === 'gestures' && (
         <PopoverMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} label="Canvas gestures" width={360}>
           <dl className="gesture-list">
@@ -1255,7 +1345,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
                 ['Nest', 'Drag a construct onto another to place it inside. This records the structural relationship the pair allows — composition, aggregation, assignment or realization.'],
                 ['Un-nest', 'Drag a nested construct out. The relationship stays and is drawn as a connection line.'],
                 ['Label a connection', 'Double-click the connection and type; Enter saves, Esc cancels.'],
-                ['Bendpoint', '⌥/Alt+double-click a connection to add one; drag it to move, double-click it to remove.'],
+                ['Bendpoint', 'Right-click a connection → Add bendpoint here (or ⌥/Alt+double-click it). Drag a bendpoint to move it: it snaps into line with the neighbouring bendpoint or element centre, so segments run straight (hold ⌥/Alt to place it freely). Click it and press Delete, or right-click it, to remove it.'],
                 ['Rename element', 'Double-click the element and type.'],
                 ['Resize', 'Drag an element’s edge. A container grows to fit its children and can be enlarged for more room.'],
               ] as const
