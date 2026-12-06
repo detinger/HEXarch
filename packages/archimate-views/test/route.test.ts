@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point, View } from '@hexarch/archimate-core';
-import { ROUTE_CLEARANCE, ROUTE_MAX_NODES, blockedConnections, routeConnections, routeViewConnections, segmentCrossesBox, type RouteBox, type RouteConnection } from '../src/index.ts';
+import { ROUTE_CLEARANCE, ROUTE_MAX_NODES, blockedConnections, lineClashes, routeConnections, routeViewConnections, segmentCrossesBox, separateLines, type RouteBox, type RouteConnection } from '../src/index.ts';
 import { mini, shuffled } from './fixture.ts';
 
 const box = (x: number, y: number, w = 120, h = 56): RouteBox => ({ x, y, w, h });
@@ -125,5 +125,44 @@ describe('routeViewConnections', () => {
     };
     const out = routeViewConnections(p, view, 'blocked');
     expect(Object.keys(out)).toEqual(['c1']);
+  });
+});
+
+describe('lineClashes and separateLines', () => {
+  const pick = (k: ReturnType<typeof lineClashes>) => k.map(({ a, b, kind }) => `${a}|${b}|${kind}`);
+
+  it('finds lines that run on top of each other, and pulls them apart', () => {
+    for (const gap of [180, 40]) {
+      const boxes = { a: box(0, 0), b: box(120 + gap, 0) };
+      const connections = [conn('c1', 'a', 'b'), conn('c2', 'b', 'a')];
+      expect(pick(lineClashes({ boxes, connections }))).toEqual(['c1|c2|overlap']);
+      const { routes, before, after } = separateLines({ boxes, connections });
+      expect({ before, after, ids: Object.keys(routes) }).toEqual({ before: 1, after: 0, ids: ['c2'] });
+      expectRightAngles(line(boxes, connections[1], routes.c2));
+    }
+  });
+
+  it('lets the lines of one bus run together', () => {
+    const boxes = { a: box(0, 0), b: box(0, 200), j: { x: 400, y: 120, w: 15, h: 15 } };
+    const connections = [conn('c1', 'a', 'j', [{ x: 200, y: 28 }, { x: 200, y: 127.5 }]), conn('c2', 'b', 'j', [{ x: 200, y: 228 }, { x: 200, y: 127.5 }])];
+    expect(lineClashes({ boxes, connections, junctions: new Set(['j']) })).toEqual([]);
+    expect(pick(lineClashes({ boxes, connections }))).toEqual(['c1|c2|overlap']);
+  });
+
+  it('finds a bend sitting on another line, but not a line that only crosses it', () => {
+    const boxes = { a: box(0, 0), b: box(400, 0), c: box(150, 200), d: box(450, -200), e: box(150, -200) };
+    const ab = conn('ab', 'a', 'b');
+    expect(lineClashes({ boxes, connections: [ab, conn('cd', 'c', 'd', [{ x: 210, y: 28 }])] })).toEqual([{ a: 'ab', b: 'cd', kind: 'touch', at: { x: 210, y: 28 } }]);
+    expect(lineClashes({ boxes, connections: [ab, conn('ce', 'c', 'e', [{ x: 210, y: 28 }])] })).toEqual([]);
+    expect(lineClashes({ boxes, connections: [ab, conn('ce', 'c', 'e')] })).toEqual([]);
+  });
+
+  it('reroutes as few connections as it can and keeps the rest', () => {
+    const boxes = { a: box(0, 0), b: box(300, 0) };
+    const connections = [conn('c1', 'a', 'b'), conn('c2', 'b', 'a'), conn('c3', 'a', 'b')];
+    expect(pick(lineClashes({ boxes, connections }))).toEqual(['c1|c2|overlap', 'c1|c3|overlap', 'c2|c3|overlap']);
+    const { routes, after } = separateLines({ boxes, connections });
+    expect(Object.keys(routes).sort()).toEqual(['c2', 'c3']);
+    expect(after).toBe(0);
   });
 });

@@ -330,7 +330,7 @@ const DY = [0, 1, 0, -1];
  * through and between the grown obstacles. Returns the bendpoints, or null when no route is
  * found inside `region` within `limit` expanded states.
  */
-function searchRoute(ends: { s: RouteBox; t: RouteBox; source: string; target: string }, obstacles: RouteBox[], region: RouteBox, usage: Usage, budget: { left: number }, bus?: Usage): Pt[] | null {
+function searchRoute(ends: { s: RouteBox; t: RouteBox; source: string; target: string }, obstacles: RouteBox[], region: RouteBox, usage: Usage, budget: { left: number }, bus?: Usage, weight = 1): Pt[] | null {
   const { s, t } = ends;
   const m = ROUTE_CLEARANCE;
   // Archi's integer centre (x + width / 2, rounded down): the first and last stretches are then
@@ -403,7 +403,7 @@ function searchRoute(ends: { s: RouteBox; t: RouteBox; source: string; target: s
   const heap = new Heap();
   const h = (k: number) => Math.abs(xs[k % nx] - tc.x) + Math.abs(ys[Math.floor(k / nx)] - tc.y);
   // Attaching where other lines attach costs, unless they are lines of the same bus.
-  const attachCost = (node: string, side: number) => ATTACH_COST * (usage.attached(node, side) - (bus?.attached(node, side) ?? 0));
+  const attachCost = (node: string, side: number) => weight * ATTACH_COST * (usage.attached(node, side) - (bus?.attached(node, side) ?? 0));
   for (const { p, out } of sides(S, sc)) {
     const k = usable(p, { x: p.x - DX[out] * m, y: p.y - DY[out] * m });
     if (k < 0) continue;
@@ -460,7 +460,7 @@ function searchRoute(ends: { s: RouteBox; t: RouteBox; source: string; target: s
       const own = along(bus);
       const shared = Math.max(0, along(usage) - own);
       const hugs = horizontal ? borderY.has(ys[j]) : borderX.has(xs[i]);
-      const cost = g[st] + len * (hugs ? 1 + BORDER_COST : 1) - own * BUS_DISCOUNT + (nd === d ? 0 : ROUTE_BEND_COST) + shared * SHARED_COST;
+      const cost = g[st] + len * (hugs ? 1 + BORDER_COST : 1) - own * BUS_DISCOUNT + (nd === d ? 0 : ROUTE_BEND_COST) + shared * SHARED_COST * weight;
       const ns = nk * 4 + nd;
       if (cost < g[ns]) {
         g[ns] = cost;
@@ -506,7 +506,7 @@ interface Pending {
  * First pass: connections whose line ('reset': straight; 'blocked': as drawn) runs through an
  * element are pending; the others are recorded as used and, in 'reset', lose old bendpoints.
  */
-function survey(input: RouteInput, mode: RouteMode): { todo: Pending[]; result: Record<string, Point[]>; usage: Usage; whole: RouteBox } {
+function survey(input: RouteInput, mode: RouteMode, only?: ReadonlySet<string>): { todo: Pending[]; result: Record<string, Point[]>; usage: Usage; whole: RouteBox } {
   const { boxes } = input;
   const pass = input.passThrough ?? new Set<string>();
   const nodeIds = Object.keys(boxes).sort(compareIds);
@@ -532,6 +532,12 @@ function survey(input: RouteInput, mode: RouteMode): { todo: Pending[]; result: 
     };
     /** Boxes of this connection's obstacles that overlap `r`, in node-id order. */
     const obstaclesIn = (r: RouteBox) => index.query(r).filter(blocks).map((i) => all[i]);
+    if (only) {
+      // Only these are routed; every other line stays as drawn and counts as used.
+      if (only.has(c.id)) todo.push({ c, s, t, obstaclesIn });
+      else usage.addLine(c.source, c.target, linePoints(s, t, c.bendpoints), busOf(c, input.junctions));
+      continue;
+    }
     const line = linePoints(s, t, mode === 'blocked' ? c.bendpoints : []);
     const aligned = line.length === 2 && sideTowards(line[0], line[1]) !== null;
     if ((mode !== 'orthogonal' || aligned) && !lineBlocked(line, obstaclesIn(grow(union(line.map((p) => ({ ...p, w: 0, h: 0 }))), 1)))) {
@@ -556,12 +562,20 @@ export function blockedConnections(input: RouteInput): string[] {
  * every connection of a view with more than ROUTE_MAX_NODES nodes. Bendpoints are whole pixels.
  */
 export function routeConnections(input: RouteInput, mode: RouteMode): Record<string, Point[]> {
-  const { boxes } = input;
-  if (Object.keys(boxes).length > ROUTE_MAX_NODES) {
+  if (Object.keys(input.boxes).length > ROUTE_MAX_NODES) {
     if (mode === 'blocked') return {};
     return Object.fromEntries(input.connections.filter((c) => c.bendpoints.length).map((c) => [c.id, []]));
   }
-  const { todo, result, usage, whole } = survey(input, mode);
+  return route(input, mode);
+}
+
+/**
+ * The routing pass. With `only`, just those connections are routed ('blocked' rules: one that cannot
+ * be routed keeps its line) and every other line counts as used; `weight` scales the costs of running
+ * along and attaching where other lines do.
+ */
+function route(input: RouteInput, mode: RouteMode, only?: ReadonlySet<string>, weight = 1): Record<string, Point[]> {
+  const { todo, result, usage, whole } = survey(input, mode, only);
   const budget = { left: ROUTE_TOTAL_LIMIT };
 
   // Shorter connections first: they get the nearest lanes.
@@ -569,16 +583,16 @@ export function routeConnections(input: RouteInput, mode: RouteMode): Record<str
   todo.sort((a, b) => length(a) - length(b) || compareIds(a.c.id, b.c.id));
   for (const { c, s, t, obstaclesIn } of todo) {
     const near = grow(union([s, t]), 4 * ROUTE_CLEARANCE + Math.max(s.w, s.h, t.w, t.h));
-    let route: Pt[] | null = null;
+    let found: Pt[] | null = null;
     for (const region of contains(near, whole) ? [near] : [near, whole]) {
       if (budget.left <= 0) break;
       const local = { left: Math.min(ROUTE_STATE_LIMIT, budget.left) };
-      route = searchRoute({ s, t, source: c.source, target: c.target }, obstaclesIn(grow(region, ROUTE_CLEARANCE + 1)), region, usage, local, usage.bus(busOf(c, input.junctions)));
+      found = searchRoute({ s, t, source: c.source, target: c.target }, obstaclesIn(grow(region, ROUTE_CLEARANCE + 1)), region, usage, local, usage.bus(busOf(c, input.junctions)), weight);
       budget.left -= Math.min(ROUTE_STATE_LIMIT, budget.left) - Math.max(0, local.left);
-      if (route) break;
+      if (found) break;
     }
-    if (route) {
-      const bends = route.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+    if (found) {
+      const bends = found.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
       result[c.id] = bends;
       usage.addLine(c.source, c.target, linePoints(s, t, bends), busOf(c, input.junctions));
     } else if (mode !== 'blocked' && c.bendpoints.length) {
@@ -586,6 +600,181 @@ export function routeConnections(input: RouteInput, mode: RouteMode): Record<str
     }
   }
   return result;
+}
+
+/** Shortest stretch, in pixels, two lines must share to count as running on top of each other. */
+export const OVERLAP_MIN = 4;
+/** How far, in pixels, a point may sit off a line and still count as on it. */
+const ON_LINE = 0.75;
+/** How many times the usual costs of running along or attaching where another line does apply while separating lines. */
+const SEPARATE_WEIGHT = 6;
+
+/**
+ * Two connections whose drawn lines read as one: they run on top of each other for a stretch
+ * ('overlap'), or a bend of one sits on the other, so they look joined in a T ('touch').
+ */
+export interface LineClash {
+  /** The two connections, by id; `a` sorts first. */
+  a: string;
+  b: string;
+  kind: 'overlap' | 'touch';
+  /** Where: the middle of the shared stretch, or the bend. */
+  at: Point;
+}
+
+/** Point where the line from the centre of `b` towards `toward` leaves the box (as the renderer clips). */
+function clip(b: RouteBox, toward: Pt): Pt {
+  const c = centre(b);
+  const dx = toward.x - c.x;
+  const dy = toward.y - c.y;
+  if (dx === 0 && dy === 0) return c;
+  const k = Math.min(dx === 0 ? Infinity : b.w / 2 / Math.abs(dx), dy === 0 ? Infinity : b.h / 2 / Math.abs(dy));
+  return { x: c.x + dx * k, y: c.y + dy * k };
+}
+
+/** The line as drawn: from border to border through the bendpoints outside both ends. */
+function drawnLine(s: RouteBox, t: RouteBox, bendpoints: Pt[]): Pt[] {
+  const bends = bendpoints.filter((p) => !inside(s, p) && !inside(t, p));
+  return [clip(s, bends[0] ?? centre(t)), ...bends, clip(t, bends.at(-1) ?? centre(s))];
+}
+
+interface Segment {
+  line: number;
+  /** Index of the segment along its line, and the line's segment count. */
+  k: number;
+  n: number;
+  a: Pt;
+  b: Pt;
+}
+
+/** Middle of the stretch `q` shares with `p`, when they are collinear and share at least OVERLAP_MIN. */
+function sharedStretch(p: Segment, q: Segment): Pt | null {
+  const dx = p.b.x - p.a.x;
+  const dy = p.b.y - p.a.y;
+  const len = Math.hypot(dx, dy);
+  const off = (v: Pt) => Math.abs(dx * (v.y - p.a.y) - dy * (v.x - p.a.x)) / len;
+  if (off(q.a) > ON_LINE || off(q.b) > ON_LINE) return null;
+  const along = (v: Pt) => (dx * (v.x - p.a.x) + dy * (v.y - p.a.y)) / len;
+  const lo = Math.max(0, Math.min(along(q.a), along(q.b)));
+  const hi = Math.min(len, Math.max(along(q.a), along(q.b)));
+  if (hi - lo < OVERLAP_MIN) return null;
+  const mid = (lo + hi) / 2 / len;
+  return { x: p.a.x + dx * mid, y: p.a.y + dy * mid };
+}
+
+/** True when `v` lies on segment `q` away from both its ends (where lines meeting would look like a corner, not a T). */
+function onInterior(v: Pt, q: Segment): boolean {
+  const dx = q.b.x - q.a.x;
+  const dy = q.b.y - q.a.y;
+  const len = Math.hypot(dx, dy);
+  const t = (dx * (v.x - q.a.x) + dy * (v.y - q.a.y)) / len;
+  return t > 2 && t < len - 2 && Math.abs(dx * (v.y - q.a.y) - dy * (v.x - q.a.x)) / len <= ON_LINE;
+}
+
+/** True when the line runs straight on through its point `k` (a bendpoint that makes no bend). */
+function straightThrough(pts: Pt[], k: number): boolean {
+  const [a, v, b] = [pts[k - 1], pts[k], pts[k + 1]];
+  const ux = v.x - a.x;
+  const uy = v.y - a.y;
+  const wx = b.x - v.x;
+  const wy = b.y - v.y;
+  return Math.abs(ux * wy - uy * wx) / (Math.hypot(ux, uy) * Math.hypot(wx, wy)) < 0.01 && ux * wx + uy * wy > 0;
+}
+
+/**
+ * A bend of `p`'s line (not an end at an element) that sits on the inside of `q`. A line that runs
+ * straight on through it only crosses `q`.
+ */
+function bendOn(p: Segment, q: Segment, pts: Pt[]): Pt | null {
+  if (p.k > 0 && onInterior(p.a, q) && !straightThrough(pts, p.k)) return p.a;
+  if (p.k < p.n - 1 && onInterior(p.b, q) && !straightThrough(pts, p.k + 1)) return p.b;
+  return null;
+}
+
+/**
+ * Pairs of connections whose drawn lines read as one (see LineClash), one entry per pair, an overlap
+ * before a touch. Lines of one bus (into one junction, or out of one, dashed or not) run together on
+ * purpose and never clash; nor do connections between nested elements. Sorted by `a`, then `b`.
+ */
+export function lineClashes(input: RouteInput): LineClash[] {
+  const lines: { id: string; bus: string | null; pts: Pt[] }[] = [];
+  const segments: Segment[] = [];
+  for (const c of [...input.connections].sort((x, y) => compareIds(x.id, y.id))) {
+    const s = input.boxes[c.source];
+    const t = input.boxes[c.target];
+    if (!s || !t || c.source === c.target || overlaps(s, t)) continue;
+    const pts = drawnLine(s, t, c.bendpoints).filter((p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) > 0.01);
+    for (let k = 1; k < pts.length; k++) segments.push({ line: lines.length, k: k - 1, n: pts.length - 1, a: pts[k - 1], b: pts[k] });
+    // Drawn dashed or not, lines into one junction (or out of one) may share a trunk: that is how a junction is drawn.
+    lines.push({ id: c.id, bus: busOf({ ...c, dashed: false }, input.junctions), pts });
+  }
+  const pad = ON_LINE + 0.5;
+  const index = new BoxIndex(
+    segments.map(({ a, b }) => ({ x: Math.min(a.x, b.x) - pad, y: Math.min(a.y, b.y) - pad, w: Math.abs(a.x - b.x) + 2 * pad, h: Math.abs(a.y - b.y) + 2 * pad })),
+  );
+  const found = new Map<number, LineClash>();
+  segments.forEach((p, pi) => {
+    for (const qi of index.query({ x: Math.min(p.a.x, p.b.x) - pad, y: Math.min(p.a.y, p.b.y) - pad, w: Math.abs(p.a.x - p.b.x) + 2 * pad, h: Math.abs(p.a.y - p.b.y) + 2 * pad })) {
+      const q = segments[qi];
+      if (qi <= pi || q.line === p.line) continue;
+      const [first, second] = p.line < q.line ? [lines[p.line], lines[q.line]] : [lines[q.line], lines[p.line]];
+      if (first.bus !== null && first.bus === second.bus) continue;
+      const key = Math.min(p.line, q.line) * lines.length + Math.max(p.line, q.line);
+      const known = found.get(key);
+      if (known?.kind === 'overlap') continue;
+      const shared = sharedStretch(p, q) ?? sharedStretch(q, p);
+      if (shared) {
+        found.set(key, { a: first.id, b: second.id, kind: 'overlap', at: shared });
+        continue;
+      }
+      const bend = known ? null : (bendOn(p, q, lines[p.line].pts) ?? bendOn(q, p, lines[q.line].pts));
+      if (bend) found.set(key, { a: first.id, b: second.id, kind: 'touch', at: bend });
+    }
+  });
+  return [...found.entries()].sort((x, y) => x[0] - y[0]).map(([, v]) => v);
+}
+
+/** Most connections one separateLines call tries to reroute (each try reroutes one and recounts). */
+export const SEPARATE_TRY_LIMIT = 120;
+
+/**
+ * Pulls apart lines that read as one (see lineClashes). One connection at a time is routed afresh at
+ * right angles, avoiding the stretches and mid-side attachments of every other line as drawn by then;
+ * its new route stays only if the view ends up with fewer clashes and this connection in fewer. The
+ * connection in the most clashes goes first, then the one whose id sorts last (usually the newest);
+ * where it finds no better way (elements too close together), the other connection of the pair gets a
+ * try. Returns the new bendpoints of the connections that change, and how many clashes there were and
+ * are left. Views above ROUTE_MAX_NODES are left alone; at most SEPARATE_TRY_LIMIT tries per call.
+ */
+export function separateLines(input: RouteInput): { routes: Record<string, Point[]>; before: number; after: number } {
+  const clashes = lineClashes(input);
+  if (!clashes.length || Object.keys(input.boxes).length > ROUTE_MAX_NODES) return { routes: {}, before: clashes.length, after: clashes.length };
+  const original = new Map(input.connections.map((c) => [c.id, c.bendpoints]));
+  const routes: Record<string, Point[]> = {};
+  const current = (): RouteInput => ({ ...input, connections: input.connections.map((c) => (routes[c.id] ? { ...c, bendpoints: routes[c.id] } : c)) });
+  const count = (list: LineClash[], id: string) => list.filter((k) => k.a === id || k.b === id).length;
+  const tried = new Set<string>();
+  let open = clashes;
+  let tries = 0;
+  for (;;) {
+    // The untried connection in the most open clashes, then the one whose id sorts last.
+    const degree = new Map<string, number>();
+    for (const k of open) for (const id of [k.a, k.b]) if (!tried.has(id)) degree.set(id, (degree.get(id) ?? 0) + 1);
+    if (!degree.size || tries++ >= SEPARATE_TRY_LIMIT) break;
+    const [id, mine] = [...degree].sort((x, y) => y[1] - x[1] || compareIds(y[0], x[0]))[0];
+    tried.add(id);
+    const found = route(current(), 'blocked', new Set([id]), SEPARATE_WEIGHT)[id];
+    const was = routes[id];
+    if (!found || JSON.stringify(found) === JSON.stringify(was ?? original.get(id))) continue;
+    routes[id] = found;
+    const after = lineClashes(current());
+    if (after.length < open.length && count(after, id) < mine) {
+      open = after;
+      if (JSON.stringify(found) === JSON.stringify(original.get(id))) delete routes[id];
+    } else if (was) routes[id] = was;
+    else delete routes[id];
+  }
+  return { routes, before: clashes.length, after: open.length };
 }
 
 /** Uniform bucket grid over boxes, so a connection only looks at the boxes near it. */
@@ -633,6 +822,16 @@ export function routeViewConnections(project: Project, view: View, mode: RouteMo
 /** Connections of a view that run through another element as drawn now (see blockedConnections). */
 export function blockedViewConnections(project: Project, view: View): string[] {
   return blockedConnections(viewRouteInput(project, view));
+}
+
+/** Connections of a view whose lines read as one (see lineClashes). */
+export function viewLineClashes(project: Project, view: View): LineClash[] {
+  return lineClashes(viewRouteInput(project, view));
+}
+
+/** separateLines for a view. */
+export function separateViewLines(project: Project, view: View): ReturnType<typeof separateLines> {
+  return separateLines(viewRouteInput(project, view));
 }
 
 /** Relationship types drawn dashed or dotted (RELATIONSHIP_NOTATION_4 in archimate-notation). */

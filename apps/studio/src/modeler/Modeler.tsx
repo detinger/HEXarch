@@ -68,7 +68,19 @@ import {
 } from '@hexarch/archimate-core';
 import { BandUnderlay, MarkerDefs, useMarkerPrefix, type Pt } from '@hexarch/archimate-renderer';
 import { allowedRelationships, countBySeverity, validateProject, type Repair } from '@hexarch/archimate-rules';
-import { LAYOUT_CONVENTIONS, ROUTE_MAX_NODES, applyViewFilter, blockedViewConnections, layoutView, routeViewConnections, snap as snapValue, type ViewFilter } from '@hexarch/archimate-views';
+import {
+  LAYOUT_CONVENTIONS,
+  ROUTE_MAX_NODES,
+  applyViewFilter,
+  blockedViewConnections,
+  layoutView,
+  routeViewConnections,
+  separateViewLines,
+  snap as snapValue,
+  viewLineClashes,
+  type LineClash,
+  type ViewFilter,
+} from '@hexarch/archimate-views';
 import { FilterBar } from './FilterBar.tsx';
 import { PaneResizer, useInspectorWidth } from './PaneResizer.tsx';
 import { InspectorRail, PaletteRail } from './Rails.tsx';
@@ -1033,6 +1045,34 @@ function Modeler({ project, view }: { project: Project; view: View }) {
     }
   };
 
+  /**
+   * Reroute one connection of each pair whose lines run on top of each other or meet in a T; nothing
+   * else moves. Pairs that cannot be pulled apart stay selected, so they stand out.
+   */
+  const separateLines = () => {
+    const { routes, before, after } = separateViewLines(project, view);
+    if (!before) return toast('No two lines in this view run on top of each other or meet in a T.', 'info');
+    const n = Object.keys(routes).length;
+    const leftNote = (left: LineClash[]) =>
+      left.length ? ` ${left.length} pair${left.length === 1 ? '' : 's'} still read${left.length === 1 ? 's' : ''} as one (selected): move the elements apart, or adjust the bendpoints by hand.` : '';
+    const selectLeft = (p: Project) => {
+      const v = p.views.find((x) => x.id === view.id);
+      const left = v ? viewLineClashes(p, v) : [];
+      const byConn = new Map(view.connections.map((c) => [c.id, c.relationshipId]));
+      if (left.length) select([...new Set(left.flatMap((k) => [byConn.get(k.a)!, byConn.get(k.b)!]))], 'modeler');
+      return left;
+    };
+    if (!n) {
+      const left = selectLeft(project);
+      return toast(`Found ${before} pair${before === 1 ? '' : 's'} of lines that read as one, but none can be rerouted apart.${leftNote(left)}`, 'warning');
+    }
+    if (commit(`Separate ${n} overlapping line${n === 1 ? '' : 's'}`, (p) => setConnectionRoutes(p, view.id, routes))) {
+      const left = after ? selectLeft(setConnectionRoutes(project, view.id, routes)) : [];
+      toast(`Rerouted ${n} connection${n === 1 ? '' : 's'}, so ${before - after} of ${before} pair${before === 1 ? '' : 's'} no longer read${before - after === 1 ? 's' : ''} as one. Elements and the other connections kept their place.${leftNote(left)}`, after ? 'warning' : 'success', { label: 'Undo', run: undo });
+    }
+  };
+  const clashCount = useMemo(() => (menu?.kind === 'arrange' ? viewLineClashes(project, view).length : 0), [menu?.kind, project, view]);
+
   // Arriving from another page via "Show in Modeler": frame the revealed concepts once.
   const nodesInitialized = useNodesInitialized();
   const revealDone = useRef(false);
@@ -1589,6 +1629,12 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           <button type="button" className="menu__item menu__item--stack" onClick={() => (routeAround(), setMenu(null))}>
             <span>Route connections around elements</span>
             <span className="menu__hint">Adds right-angled bends to connections that run through another element. Elements stay where they are; other connections keep their bends.</span>
+          </button>
+          <button type="button" className="menu__item menu__item--stack" onClick={() => (separateLines(), setMenu(null))}>
+            <span>
+              Separate overlapping lines <span className="subtle num">· {clashCount ? `${clashCount} found` : 'none found'}</span>
+            </span>
+            <span className="menu__hint">Reroutes one connection of each pair whose lines run on top of each other or meet in a T, so no two read as one. Elements stay where they are.</span>
           </button>
         </PopoverMenu>
       )}
