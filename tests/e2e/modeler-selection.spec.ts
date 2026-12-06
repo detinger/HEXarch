@@ -105,3 +105,19 @@ test('selecting an element fades what is not connected to it; H turns it off', a
   await page.keyboard.press('Escape');
   await expect(faded).toHaveCount(0);
 });
+
+test('Arrange → Separate overlapping lines reroutes lines that read as one', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto(`${STUDIO}#/examples`);
+  await page.getByRole('article', { name: 'Admissions workflow' }).getByRole('button', { name: 'View completed' }).click();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await page.getByRole('button', { name: 'More arrange options' }).click();
+  const item = page.getByRole('button', { name: /Separate overlapping lines/ });
+  await expect(item).toContainText('2 found');
+  await item.click();
+  await expect(page.getByText(/Rerouted 1 connection, so 1 of 2 pairs no longer reads as one/)).toBeVisible();
+  // The pair left over is selected, so it stands out.
+  await expect(page.locator('.react-flow__edge.selected')).toHaveCount(2);
+  await page.getByRole('button', { name: 'More arrange options' }).click();
+  await expect(item).toContainText('1 found');
+});

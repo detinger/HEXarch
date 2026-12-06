@@ -268,7 +268,7 @@ Editor, palette, inspector, reference, lessons, generated/analytical diagrams, p
 
 ## 9. Snap-to-grid, alignment and automatic layout
 
-Use explicit controls for snap, align, distribute, auto-arrange and fit. Retain the 16px optional dot grid and show lightweight guides while dragging. Distinguish temporary guides from persisted view layout. Offer stable domain bands, layered dependency layout and freeform selection, with manual position locks. Use deterministic order and preserve view-local routes and label placements when possible. Preview, detect blocked routes or label collisions and commit through undoable commands.
+Use explicit controls for snap, align, distribute, auto-arrange and fit. Retain the 16px optional dot grid and show lightweight guides while dragging. Distinguish temporary guides from persisted view layout. Offer stable domain bands, layered dependency layout and freeform selection, with manual position locks. Use deterministic order and preserve view-local routes and label placements when possible. Preview, detect blocked routes, lines that overlap or meet in a T, or label collisions, and commit through undoable commands.
 
 Support Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+C/V and keyboard selection. Scope G, F and arrange shortcuts to canvas focus and respect text inputs. Provide a keyboard connection flow through source, direction, compatible endpoint and relation. Test zero overlap on the reference small view and readable navigation for dense views. Check paths at 50–150% zoom, narrow panes, resize, both themes and export.
 
