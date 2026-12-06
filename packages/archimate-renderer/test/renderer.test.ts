@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHIMATE_4_ELEMENTS, addConnectionToView, addElement, addNodeToView, addRelationship, createProject, type Project } from '@hexarch/archimate-core';
 import { NOTATION_THEMES, RELATIONSHIP_NOTATION_4, type SvgNode } from '@hexarch/archimate-notation';
-import { buildScene, clipAtBox, elementPrimitive, markerDefs, relationshipPrimitive, renderViewSvg, routeConnection, textWidth, toSvgString, wrapText } from '../src/index.ts';
+import { buildScene, clipAtBox, elementPrimitive, markerDefs, relationshipPrimitive, renderViewSvg, routeConnection, textWidth, toSvgString, typeIconPrimitive, wrapText } from '../src/index.ts';
 
 /**
  * Vector structural assertions (PLAN.md 4.1). These pin HEXarch's own drawing contract.
@@ -120,5 +120,25 @@ describe('geometry and scene', () => {
     expect(svg).not.toContain('<Co>');
     expect(svg).toMatch(/^(<\?xml[^>]*>\s*)?<svg /);
     expect(renderViewSvg(p, view, theme)).toBe(svg);
+  });
+});
+
+describe('palette icons', () => {
+  it('draws every ArchiMate 4 type as a labelled-free icon in its domain colour, lines in the given stroke', () => {
+    for (const t of ARCHIMATE_4_ELEMENTS) {
+      const svg = toSvgString(typeIconPrimitive(t.id, 20, theme, { stroke: 'currentColor' }));
+      expect(svg, t.id).not.toContain('unsupported');
+      expect(svg, t.id).not.toContain('<text');
+      expect(svg, t.id).toContain('currentColor');
+    }
+    // A glyph icon fills its closed shapes with the domain fill under the outline.
+    const actor = toSvgString(typeIconPrimitive('business-actor', 20, theme));
+    expect(actor).toContain(`fill="${theme.fills.business}"`);
+    expect(actor.indexOf(`fill="${theme.fills.business}"`)).toBeLessThan(actor.lastIndexOf(`stroke="${theme.elementStroke}"`));
+  });
+
+  it('draws And junctions filled and Or junctions hollow', () => {
+    expect(toSvgString(typeIconPrimitive('junction', 20, theme, { junctionType: 'and', stroke: 'currentColor' }))).toContain('fill="currentColor"');
+    expect(toSvgString(typeIconPrimitive('junction', 20, theme, { junctionType: 'or', stroke: 'currentColor' }))).toContain('fill="none"');
   });
 });

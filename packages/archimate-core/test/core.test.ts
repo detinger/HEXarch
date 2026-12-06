@@ -64,6 +64,17 @@ describe('model operations', () => {
     expect(parseProject(JSON.parse(JSON.stringify(p))).ok).toBe(true);
   });
 
+  it('has two guidance modes; the former standard mode reads as guided', () => {
+    const { p } = sample();
+    const read = (mode: unknown) => {
+      const r = parseProject({ ...JSON.parse(JSON.stringify(p)), workspace: { guidanceMode: mode } });
+      return r.ok ? r.project.workspace.guidanceMode : 'invalid';
+    };
+    expect(read('expert')).toBe('expert');
+    expect(read('standard')).toBe('guided');
+    expect(read(undefined)).toBe('guided');
+  });
+
   it('separates remove-from-view from delete-from-model', () => {
     const { p, viewId } = sample();
     const removed = removeFromView(p, viewId, ['n1']);

@@ -51,7 +51,7 @@ The edition rules package supplies an ordered source × relationship × target l
 | Search palette | Match title, aliases, meaning, domain/layer, aspect and purpose |
 | Rename, delete or create a view | Offer naming hints, impact preview, or suitable viewpoint templates |
 
-Guided mode adds inline next steps and examples. Standard mode keeps autocomplete and contextual help. Expert mode emphasizes shortcuts and space. Every mode enforces the same rules. Rank candidates deterministically using context and viewpoint relevance after semantic filtering. Distinguish **Error**, **Warning**, **Recommendation** and **Info**. Resolve each message to source rule, affected items and a concrete repair when available.
+Guided mode adds inline next steps, examples and relationship reading sentences. Expert mode emphasizes shortcuts and space. Both modes enforce the same rules. Rank candidates deterministically using context and viewpoint relevance after semantic filtering. Distinguish **Error**, **Warning**, **Recommendation** and **Info**. Resolve each message to source rule, affected items and a concrete repair when available.
 
 Construct reference entries include edition, source pointer, reviewed definition or licensed quotation, plain-language meaning, official representation variants, examples, likely confusions, usage, generated incoming/outgoing options, related constructs and supported HEXarch simulation use. Use local rule-based knowledge for first release.
 

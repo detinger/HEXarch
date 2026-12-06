@@ -1,7 +1,7 @@
 import { createElement, useId, useMemo, type ReactNode } from 'react';
 import { typeLabel, type Project, type View } from '@hexarch/archimate-core';
 import type { NotationTheme, SvgNode } from '@hexarch/archimate-notation';
-import { elementPrimitive, markerDefs, relationshipPrimitive, type ElementPrimitiveInput } from './primitives.ts';
+import { elementPrimitive, markerDefs, relationshipPrimitive, typeIconPrimitive, type ElementPrimitiveInput } from './primitives.ts';
 import { buildScene, type Scene } from './scene.ts';
 
 /** React adapter for SvgNode trees. */
@@ -42,6 +42,16 @@ export function TypePreview({ typeId, theme, size = 34 }: { typeId: string; them
   const w = size;
   const h = Math.round(size * 0.64);
   return <ElementSymbol typeId={typeId} label="" w={w} h={h} theme={theme} />;
+}
+
+/** Compact palette icon (glyph or outline miniature) in a size × size square, like a tool palette. */
+export function TypeIcon({ typeId, theme, size = 20, junctionType, stroke }: { typeId: string; theme: NotationTheme; size?: number; junctionType?: 'and' | 'or'; stroke?: string }) {
+  const node = useMemo(() => typeIconPrimitive(typeId, size, theme, { junctionType, stroke }), [typeId, size, theme, junctionType, stroke]);
+  return (
+    <svg width={size} height={size} viewBox={`-0.5 -0.5 ${size + 1} ${size + 1}`} overflow="visible" aria-hidden="true" focusable="false">
+      {toReact(node)}
+    </svg>
+  );
 }
 
 /** Hidden <svg> carrying end markers for every relationship drawn by this surface. */

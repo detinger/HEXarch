@@ -258,6 +258,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
 
   // Stable callbacks so the memoized Palette does not re-render on every Modeler render.
   const onPaletteAddType = useCallback((typeId: string, junctionType?: 'and' | 'or') => addTypeAt(typeId, viewportCenter(), junctionType), [addTypeAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const togglePalette = useCallback(() => setPaletteOpen((o) => !o), [setPaletteOpen]);
   const onPaletteSelect = useCallback((id: string) => select([id], 'palette'), [select]);
 
   const connect = (sourceOcc: string, rel: RelationshipType, targetOcc: string) => {
@@ -939,7 +940,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
   };
 
   const setWorkspace = useStudio((s) => s.setWorkspace);
-  const setGuidance = (mode: 'guided' | 'standard' | 'expert') => setWorkspace({ guidanceMode: mode });
+  const setGuidance = (mode: 'guided' | 'expert') => setWorkspace({ guidanceMode: mode });
 
   // ── View tabs ────────────────────────────────────────────────────────────
   const newView = () => {
@@ -1042,9 +1043,8 @@ function Modeler({ project, view }: { project: Project; view: View }) {
         <label className="visually-hidden" htmlFor="guidance">
           Guidance mode
         </label>
-        <select id="guidance" className="select select--sm" value={guidance} onChange={(e) => setGuidance(e.target.value as 'guided' | 'standard' | 'expert')} title="Guidance mode: every mode enforces the same rules">
+        <select id="guidance" className="select select--sm" value={guidance} onChange={(e) => setGuidance(e.target.value as 'guided' | 'expert')} title="Guidance mode: both modes enforce the same rules; Guided adds hints and reading sentences">
           <option value="guided">Guided</option>
-          <option value="standard">Standard</option>
           <option value="expert">Expert</option>
         </select>
         <button
@@ -1079,7 +1079,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
             onSelectConcept={onPaletteSelect}
           />
         )}
-        <PaletteRail open={paletteOpen} onToggle={() => setPaletteOpen((o) => !o)} />
+        <PaletteRail open={paletteOpen} edition={project.edition} onToggle={togglePalette} onAddType={onPaletteAddType} />
         <section className="modeler__canvas" aria-label={`Canvas: ${view.name}`}>
           <div className="view-tabs" role="tablist" aria-label="Views">
             {project.views.map((v) => (
@@ -1221,7 +1221,7 @@ function Modeler({ project, view }: { project: Project; view: View }) {
           targetType={project.elements[targetNode.conceptId].type}
           sourceName={nameOf(project, sourceNode.conceptId)}
           targetName={nameOf(project, targetNode.conceptId)}
-          guided={guidance !== 'expert'}
+          guided={guided}
           onPick={(rel) => {
             setMenu(null);
             connect(sourceNode.id, rel, targetNode.id);

@@ -180,6 +180,15 @@ test('modeler side panes collapse, give the canvas the space, and stay collapsed
   await page.getByRole('button', { name: 'Hide palette' }).click();
   await expect(page.getByRole('complementary', { name: 'Construct palette' })).toHaveCount(0);
 
+  // With the palette hidden, the left rail carries every construct as an icon; dragging one adds it.
+  const tools = page.getByRole('group', { name: 'Constructs' });
+  await expect(tools.getByRole('group', { name: 'Business' })).toBeVisible();
+  const count = await page.locator('.react-flow__node').count();
+  await tools.getByRole('button', { name: 'Add Business Actor' }).dragTo(page.locator('.react-flow__pane'), { targetPosition: { x: 60, y: 60 } });
+  await expect(page.locator('.react-flow__node')).toHaveCount(count + 1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.react-flow__node')).toHaveCount(count);
+
   await page.reload();
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
   await expect(inspector).toHaveCount(0);
