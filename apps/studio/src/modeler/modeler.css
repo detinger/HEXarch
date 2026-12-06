@@ -209,6 +209,8 @@
 .am-selection-tools { display: flex; align-items: center; gap: 1px; padding: 3px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
 /* React Flow's own selection box after a marquee would cover the elements; the frame above replaces it. */
 .modeler__flow .react-flow__nodesselection { display: none; }
+/* Selection rectangle drawn with the right button (Shift+drag draws React Flow's own). */
+.am-marquee { position: absolute; z-index: 6; pointer-events: none; border: 1px dashed var(--canvas-selection); background: color-mix(in srgb, var(--canvas-selection) 8%, transparent); }
 /* Selection focus: while something is selected, what is not connected to it fades (canvas only;
    exports draw the model as it is). The faded elements stay clickable. */
 .modeler__flow .react-flow__node, .modeler__flow .react-flow__edge { transition: opacity 120ms ease; }
