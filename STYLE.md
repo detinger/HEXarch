@@ -129,7 +129,7 @@ Use a 1px border for most surface separation. Cards have the smallest shadow; ho
 ### Application shell
 
 - Full-height shell with a left navigation column and a flexible main region.
-- Expanded navigation is `232px`; collapsed navigation is `64px`.
+- Expanded navigation is `232px`; collapsed navigation is `64px`. On the Modeler, below a `1600px` viewport the navigation starts collapsed to give the canvas room; expanding it by hand keeps it open for the session.
 - Brand row and workspace toolbar share a `56px` height token. The toolbar can grow when controls wrap.
 - Navigation uses an elevated background and a right border. Group headings organize related tasks; utility actions sit at the bottom.
 - Navigation links use `8px 10px` padding, a `10px` icon gap, and a `6px` radius. Selection uses primary text on a primary-soft background.
